@@ -6,7 +6,7 @@
 
 ## 1. GSPE KiCad 10 Preset Packages (`01`–`06`)
 
-All 6 official presets live under `templates/kicad10-presets/` and compile with **`0` errors** under `kicad-cli 10.0.x`. One clearance/stackup profile cannot fit all voltage classes—applying `6.4 mm` clearance to a `32 × 32 mm` SELV sensor makes it unroutable, while applying `0.15 mm` to `240 VAC` or `750 VDC` risks arcing, Hi-Pot failure, and IEC 62368-1 non-compliance.
+The six GSPE profiles described here are internal and their template files are external to this repository. If you have an approved copy, record its version and verify it against the project requirements. Otherwise create a project-specific ruleset from reviewed electrical, safety and fab requirements. Validate the resulting custom rule syntax and DRC. For insulation requirements use the [project safety evidence](design-evidence.md) to select and justify the actual constraints.
 
 ### 1.1 Uniformly Locked Settings Across All 6 `.kicad_pro` Files
 

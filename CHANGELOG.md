@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Added a design workflow for requirements, exact part selection, pin map verification, placement checks, and final silkscreen review.
+- Added a KiCad XML netlist checker for reviewed pin/net and MPN assertions.
+- Protected input files from output aliasing. Physical placement modes now require unrouted boards, and label mode detects changes to pad geometry.
+- Added explicit assembly drawing locations for optional silk reference omissions. Missing sourced function labels now fail the label check.
+- Kept assembly height, tool access, polarity and pin 1 unverified until the relevant evidence is reviewed.
+- Fixed circular outline growth and I²C windows without a valid E24 value.
+
 ## 2026-12-22
 
 First version under version control. Layout tools were built and hardened on a real 405-part board.

@@ -23,6 +23,7 @@ import numpy as np
 import pcbnew
 from silk_refdes import mm, nm, prefix
 from classify import classify
+from board_diff import require_unrouted
 from placement_refine import Board, RULES as PRULES, boxes_dist
 
 RULES = dict(
@@ -91,6 +92,7 @@ class Cover:
 
 def rebalance(b, cls=None, cfg=None, netfile=None, verbose=True):
     """Moves parts of board b in place. Returns the move log."""
+    require_unrouted(b)
     cfg = cfg or {}
     R = rules(cfg)
     cls = cls or classify(b, netfile, cfg)

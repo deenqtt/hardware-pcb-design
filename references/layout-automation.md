@@ -24,9 +24,11 @@ Tags: **[S]** sourced, **[H]** house value, calibrated on one 4-layer industrial
 | `placement` | the above, part position and angle; side only with `allow_side` | `enforce(..., "placement")` + reason per move | REJECTED, input stays |
 | `full` | A = input, B = `label` from A, C = `placement` from B | all of the above | result is B, or A |
 
-- The input file is never written. Each version is a new file in `--out`.
+- Use a separate `--out` directory. The pipeline rejects an output directory that contains an input file or alias.
+- Boards with tracks or vias support `review` and `label`. The physical modes `placement`, `full`, `rebalance` and `grow` require an unrouted board.
 - `board_diff.py` matches parts by schematic path, then reference + footprint, then footprint + value + pad nets. Parts
   without a path (fiducials, holes) can no longer swap identity (seen: a fiducial "moved" 105 mm).
+- Pad properties are compared in the footprint's local frame. Differences reported as `pad_geometry` are rejected in all modes.
 - Every mode runs itself a second time on its own result. A stable result changes nothing (`second_run` = 0).
 
 ## 2. Component classification (`classify.py`)
@@ -91,11 +93,10 @@ A candidate is taken when it lowers the objective by 0.3 and passes the fix rule
 **Operations**: `single` (one part, translation), `respace` (a row of equal FLEXIBLE parts gets one uniform pitch,
 centred; members never move alone, rows stay rows). Deterministic order; at most 2 moves per part; never back to a
 visited place. `layout.py` repeats refine + label + measure up to 3 rounds and keeps the **best valid** round, not the
-last one. C is kept only when it has no new hard label failure and ranks better than B:
-(hard label failures, gaps < 0.10 mm, gaps < 0.25 mm, soft label issues, pinch in placement windows). The order is the
-priority list: a part that cannot be found is an assembly fault; assembly room (P4) comes before label pattern (P6/P7).
-Seen on the reference board: a round that cut gaps < 0.10 mm from 98 to 89 was rejected for one extra off-pattern
-label while soft issues still ranked first.
+last one. C is kept only when the mode and review checks pass, no hard label failure category worsens,
+and the metrics improve. The ranking compares gaps below 0.10 mm and 0.25 mm, placement pinch, hard label failure
+counts and then label pattern. These rank candidates. Use the [placement evidence checklist](design-evidence.md)
+for release, including the selected assembler's spacing definitions, physical tool access and enclosure CAD.
 
 Label mode repeats itself until a run moves nothing (at most 3 runs), follows every run that is not worse and stops at
 the first worse one. (An equal run that was dropped made each later run start from the same place: never converged.) Reason: in a dense
@@ -117,6 +118,9 @@ not a proof. A refine that finds nothing is a valid answer: it means the remaini
   pairs of equal aligned parts, not the row grouping (a part taken by a longer row still forms a visual column).
 - **Blocks**: parallel rows of equal parts within 10 mm share the text angle (`block_mixed` in the measurement).
 - **Mask opening** is part of the pad obstacle. **Pin labels** must sit nearest to their own pad (`pin_label`).
+- Set `rules.floor` and other limits from the fab profile. To omit optional references, set `silkscreen.assembly_drawing`
+  and map each omitted reference to its location in `silkscreen.omit_refdes`. Review the actual drawing and final Gerbers.
+  The source-board check reports missing configured function labels and records claimed assembly drawing locations.
 - Measurement adds `intruder`, `pin_label`, `block_mixed`, `min_text_gap`, `min_text_to_item`.
 
 ## 6. Self-review (`layout.py`)

@@ -277,6 +277,9 @@ def cmd_i2c(args: argparse.Namespace) -> int:
         r_rec = nearest_standard(r_min, E24, "up")
     if r_rec > r_max:
         r_rec = nearest_standard(r_max, E24, "down")
+    if not r_min <= r_rec <= r_max:
+        print("STATUS       : No E24 resistor is within the calculated window. Check a finer series and its tolerance.")
+        return 1
     i_sink_ma = ((vdd - vol) / r_rec) * 1e3
     tr_est_ns = 0.8473 * r_rec * (cb_pf * 1e-12) * 1e9
     print(f"Recommended  : {fmt_ohms(r_rec)} (E24) -> I_sink = {i_sink_ma:.2f} mA, est t_r = {tr_est_ns:.1f} ns")

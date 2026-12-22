@@ -7,20 +7,23 @@ It covers the whole board flow: requirements, schematic, placement, routing, enc
 lab bring-up. It ships two kinds of content:
 
 - **Rules in `references/`.** The agent loads only the file for the current phase.
-- **Python tools in `scripts/`.** These measure and improve a real `.kicad_pcb` file. They never guess.
+- **Python tools in `scripts/`.** These measure a `.kicad_pcb` file, check changes and generate layout candidates.
 
 `SKILL.md` is the entry point for agents. It holds the 7-phase pipeline, the quality gates and a routing table to
 the references.
+
+Start a new design by describing the product, its requirements and how it will be built and tested. The agent records the source and limits for each critical part choice, checks the pin map and worst-case margins, and gathers evidence for placement, assembly and release. See [the design evidence checklist](references/design-evidence.md).
 
 ## What the tools do
 
 | Tool | Purpose |
 | --- | --- |
 | `pcb_calc.py` | Physics calculator: trace width, vias, crystal load caps, I2C pull-ups, clearance, power, impedance, critical length. Run `--help`. |
+| `pin_map.py` | Check reviewed pin/net assertions and MPNs against a KiCad XML netlist. |
 | `layout.py` | Pipeline that produces review versions A/B/C/D/E of a board and measures each one. Modes: `review`, `label`, `placement`, `full`, `rebalance`, `grow`. |
 | `classify.py` | Gives every part a role and a mobility class: LOCKED, CRITICAL, RESTRICTED, PREFERRED_POSITION or FLEXIBLE. |
 | `density.py` | Courtyard cover and pinch maps for each side. |
-| `silk_refdes.py` | Places reference designators. Labels must not overlap or be ambiguous, must read in one direction, and are found when hidden. |
+| `silk_refdes.py` | Places and checks reference designators and sourced function labels. Accepts explicit assembly drawing locations for optional reference omissions. |
 | `placement_refine.py` | Small, logged moves that fix measured problems. Its hard rules: no new overlap, no pad in an isolation band, wire slack respected. |
 | `rebalance.py` | Moves small parts from the crowded side to the free side. Checks part height, keepouts, labels, proximity rules and vias. |
 | `grow.py` | Enlarges the board outline and spreads the placement. Edge connectors stay on their edge, proximity groups move as blocks, isolation bands keep their width. Unrouted boards only. |
@@ -46,6 +49,7 @@ Clone the repository once, then link it into each agent's skills folder:
 
 ```bash
 git clone https://github.com/deenqtt/hardware-pcb-design.git ~/.agents/skills/hardware-pcb-design
+cd ~/.agents/skills/hardware-pcb-design
 ./install.sh          # links it for Claude Code, Codex and Antigravity (only for the agents that are installed)
 ```
 
@@ -59,13 +63,14 @@ The tools also run on their own:
 
 ```bash
 cd scripts
-python3 layout.py board.kicad_pcb --mode review --out review/       # measure only, change nothing
-python3 layout.py board.kicad_pcb --mode full --out review/ --config layout.json --netlist board.net --render
-python3 layout.py board.kicad_pcb --mode grow --out review/ --config layout.json --netlist board.net --render --3d
+python3 layout.py board.kicad_pcb --mode review --out review/
+python3 layout.py board.kicad_pcb --mode label --out label-review/ --config layout.json
+python3 layout.py board.kicad_pcb --mode full --out placement-review/ --config layout.json --netlist board.net --render
 ```
 
-`layout.py` always writes new versions into `--out` and never overwrites the input board. Compare them using
-`report.md` and the renders, then promote one yourself.
+`review` and `label` accept routed boards. `placement`, `full`, `rebalance` and `grow` refuse boards containing tracks or vias.
+Choose an `--out` directory separate from the inputs. Compare the candidates using `report.md` and the renders,
+then apply the release checks before promoting one.
 
 ### Project config (`layout.json`)
 
@@ -74,6 +79,7 @@ All keys are optional. A project generates this file from its own data:
 ```json
 {
   "functions": [],      "keepouts": [],
+  "silkscreen": {"assembly_drawing": "out/assembly-top.pdf", "omit_refdes": {"R31": "grid C2"}},
   "classes":   {"C217": {"mobility": "RESTRICTED", "reason": "..."}},
   "rebalance": {"max_height": {"B": 3.0}, "target": 0.45},
   "grow":      {"scale": 1.12},
@@ -95,8 +101,7 @@ CHANGELOG.md          what changed and why
 Run every test before each commit (about 1 minute):
 
 ```bash
-cd scripts
-python3 test_layout.py && python3 test_silk_refdes.py && python3 test_restructure.py
+python3 -m unittest discover -s scripts
 ```
 
 Tests are numbered (T13–T57). The test map is in `references/layout-automation.md`.

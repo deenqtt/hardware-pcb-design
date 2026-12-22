@@ -16,18 +16,20 @@ Config keys: functions (silk_refdes), rules (silk_refdes), classes (classify), d
 Outputs in DIR: A/B/C boards, report.json, report.md, heat-*.png, render-*.png, moves.json."""
 import json, os, re, shutil, subprocess, sys, time
 from collections import Counter
+from pathlib import Path
 import numpy as np
 import pcbnew
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from silk_refdes import label, load_functions, measure, mm, prefix, screw
+from silk_refdes import label, measure, mm, prefix, screw
 from classify import classify, summary as cls_summary
 from density import analyse, draw, strip
-from board_diff import diff, enforce, summary as diff_summary
+from board_diff import diff, enforce, require_unrouted, summary as diff_summary
 from placement_refine import refine, Board, RULES as PRULES
 from placement_audit import links, models
 
-HARD_LABEL = ("hidden", "touch", "close", "merged", "ambiguous", "small", "turned", "intruder", "pin_label")
+HARD_LABEL = ("hidden", "touch", "close", "merged", "ambiguous", "small", "turned", "intruder",
+              "pin_label", "missing_functions", "refused_functions")
 
 
 def load(p):
@@ -103,7 +105,7 @@ def metrics(b, cfg, netfile, cls=None):
     d = analyse(b, cls, cfg)
     n, c = links(b)
     side = Counter("bottom" if f.IsFlipped() else "top" for f in b.GetFootprints() if not screw(f) and prefix(f.GetReference()) != "FID")
-    out = dict(parts=sum(side.values()), per_side=dict(side), labels=m, functions_refused=load_functions(b, cfg)[1],
+    out = dict(parts=sum(side.values()), per_side=dict(side), labels=m, functions_refused=m["refused_functions"],
                density=strip(d), gaps=gap_stats(b), wire_mst_mm=round(sum(n.values()), 1), no_3d_model=models(b), polarity_unmarked=polarity(b),
                mobility=cls_summary(cls)[0], uncertain_roles=len(cls_summary(cls)[1]), seconds=round(time.time() - t0, 1))
     out["label_failures"] = sum(len(m[k]) for k in HARD_LABEL)
@@ -111,11 +113,10 @@ def metrics(b, cfg, netfile, cls=None):
 
 
 def rank(x):
-    """Smaller is better, in the order of the priorities: hard label failures (a part that cannot be found is an assembly
-    and test fault), then assembly room (gaps below 0.10 and 0.25 mm), then label pattern (readability), then crowding."""
+    """Compare candidates after the hard checks, prioritizing room for assembly."""
     L, g = x["labels"], x["gaps"]
     pin = sum(v["hot"] and sum(h["pinch"] for h in v["hot"] if h["cause"] == "placement") or 0 for v in x["density"].values())
-    return (x["label_failures"], g["below_0_10"], g["below_0_25"], len(L["off_pattern"]) + len(L["block_mixed"]), round(pin, 3))
+    return (g["below_0_10"], g["below_0_25"], round(pin, 3), x["label_failures"], len(L["off_pattern"]) + len(L["block_mixed"]))
 
 
 def self_review(cur, base=None, d=None, log=None, mode="review"):
@@ -126,13 +127,20 @@ def self_review(cur, base=None, d=None, log=None, mode="review"):
     hot = {s: Counter(h["cause"] for h in v["hot"]) for s, v in cur["density"].items()}
     add("Crowded areas caused by placement", not any(v.get("placement") for v in hot.values()), f"crowded windows by cause {hot}", warn=True)
     add("Two codes that read as one", not L["merged"], f"{len(L['merged'])} {L['merged'][:6]}")
-    add("Every part has a readable reference", not (L["hidden"] or L["touch"] or L["close"] or L["small"]), f"labels {L['labels']}, hidden {L['hidden'][:5]}, on items {L['touch'][:5]}, too close {L['close'][:5]}, small {L['small'][:5]}")
+    add("Required references are visible and readable", not (L["hidden"] or L["touch"] or L["close"] or L["small"]), f"labels {L['labels']}, missing {L['hidden'][:5]}, on items {L['touch'][:5]}, too close {L['close'][:5]}, small {L['small'][:5]}")
+    if L["omitted_refdes"]:
+        R.append(dict(check="Assembly drawing locates omitted references", status="NOT VERIFIED",
+                      evidence=f"{L['assembly_drawing']}: {L['omitted_refdes']}"))
     add("Ambiguous labels (owner, row intruder)", not (L["ambiguous"] or L["intruder"]), f"ambiguous {L['ambiguous'][:5]}, intruder {L['intruder'][:5]}")
     add("Reading direction and block orientation", not L["turned"] and not L["block_mixed"], f"turned {L['turned'][:5]}, mixed blocks {L['block_mixed']}", warn=not L["turned"])
     add("Repeated rows use one label pattern", not L["off_pattern"], f"{len(L['off_pattern'])} exceptions {L['off_pattern'][:12]}", warn=True)
-    add("Function labels verified against pads and nets", not L["pin_label"] and not cur["functions_refused"], f"{L['functions']} placed, refused {cur['functions_refused'][:4]}, pin mismatch {L['pin_label'][:4]}")
-    add("Polarity / pin-1 marks drawn on silkscreen", not cur["polarity_unmarked"], f"no silk graphic: {cur['polarity_unmarked'][:10]}", warn=True)
-    R.append(dict(check="Height and access after assembly", status="NOT VERIFIED" if cur["no_3d_model"] else "PASS", evidence=f"no 3D model: {cur['no_3d_model']}"))
+    add("Function labels verified against pads and nets",
+        not (L["pin_label"] or cur["functions_refused"] or L["missing_functions"]),
+        f"missing {L['missing_functions'][:4]}, refused {cur['functions_refused'][:4]}, pin mismatch {L['pin_label'][:4]}")
+    R.append(dict(check="Polarity and pin 1 match the part and pad", status="NOT VERIFIED",
+                  evidence=f"no footprint silk graphics: {cur['polarity_unmarked'][:10]}; compare marks, datasheet and CPL"))
+    R.append(dict(check="Height and access after assembly", status="NOT VERIFIED",
+                  evidence=f"no 3D model file: {cur['no_3d_model']}; check enclosure and tool access in CAD"))
     if base is not None and d is not None:
         pl = d.get("placement", [])
         moved = {m["ref"] for m in pl}
@@ -144,7 +152,7 @@ def self_review(cur, base=None, d=None, log=None, mode="review"):
         flipped = {m["ref"] for m in (log or []) if m.get("op") == "side"}       # a side change mirrors the angle by itself
         rot = [m["ref"] for m in pl if m["rotated"] and m["ref"] not in flipped]
         add("No rotation change", not rot, f"rotated {rot} (side changes excluded: {len(flipped)})", warn=True)
-        fixed = ("nets", "footprint", "value", "netlist", "routing", "added", "removed") + (() if mode == "grow" else ("outline", "zones"))
+        fixed = ("nets", "footprint", "pad_geometry", "value", "netlist", "routing", "added", "removed") + (() if mode == "grow" else ("outline", "zones"))
         add("Netlist, footprints, outline, copper unchanged" if mode != "grow" else "Netlist, footprints, copper unchanged (outline and zones may scale)",
             not any(k in d for k in fixed), str({k: d[k] for k in fixed if k in d})[:200])
         w0, w1 = base["wire_mst_mm"], cur["wire_mst_mm"]
@@ -325,9 +333,21 @@ def link_project_dirs(board, out):
 
 def run(board, mode, out, cfg=None, netfile=None, baseline=None, rend=False, three=False):
     cfg = cfg or {}
+    output = Path(out)
+    if output.is_dir():
+        # Every direct child can be a generated board, report, render, or project link.
+        for source in (board, baseline, netfile):
+            if source is None:
+                continue
+            source = Path(source)
+            if source.is_file() and any(p.is_file() and p.samefile(source) for p in output.iterdir()):
+                raise ValueError(f"Output directory may overwrite input {source}. Choose a separate --out directory.")
+    input_board = load(board)
+    if mode in ("placement", "full", "rebalance", "grow"):
+        require_unrouted(input_board)
     os.makedirs(out, exist_ok=True)
     os.environ.setdefault("KIPRJMOD", os.path.dirname(os.path.abspath(board)))   # versions live in `out`; project models stay where the project is
-    A = save(load(board), f"{out}/A.kicad_pcb")
+    A = save(input_board, f"{out}/A.kicad_pcb")
     link_project_dirs(board, out)
     for f in ("fp-lib-table", "sym-lib-table"):
         if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(board)), f)):
@@ -345,13 +365,14 @@ def run(board, mode, out, cfg=None, netfile=None, baseline=None, rend=False, thr
         rep["versions"]["B"] = dict(path=Bp, note="labels only, physical data of A", metrics=bm, diff=diff_summary(d), against="A", violations=bad, second_run=again,
                                     label_report={k: v for k, v in rep_l.items() if k != "kept"}, review=self_review(bm, a, d, [], "label"))
         draw(f"{out}/heat-B.png", db)
-        result = "B" if not bad else "A (B rejected: physical change in label mode)"
-    if mode in ("placement", "full"):
+        result = "B" if not bad else "A (B rejected: forbidden change in label mode)"
+    if mode == "placement" or (mode == "full" and result == "B"):
         src = f"{out}/B.kicad_pcb" if mode == "full" else A
         Cp = f"{out}/C.kicad_pcb"
         ref = rep["versions"]["B"]["metrics"] if mode == "full" else a
         log, d, bad, again, hist = placement(src, Cp, cfg, netfile, ref)
-        json.dump(log, open(f"{out}/moves.json", "w"), indent=1)
+        with open(f"{out}/moves.json", "w", encoding="utf-8") as move_file:
+            json.dump(log, move_file, indent=1)
         cm, dc, _ = metrics(load(Cp), cfg, netfile)
         rev = self_review(cm, ref, d, log, "placement")
         hard = ("Every moved part has a logged reason", "No layer transition", "Netlist, footprints, outline, copper unchanged", "Smallest courtyard gap not smaller", "No new courtyard overlap", "No new pad copper in isolation rule areas")
@@ -372,12 +393,16 @@ def run(board, mode, out, cfg=None, netfile=None, baseline=None, rend=False, thr
         tag = "D" if mode == "rebalance" else "E"
         Xp = f"{out}/{tag}.kicad_pcb"
         log, d, bad, again, hist, info = restructure(A, Xp, cfg, netfile, a, mode)
-        json.dump(log, open(f"{out}/moves-{tag}.json", "w"), indent=1)
+        with open(f"{out}/moves-{tag}.json", "w", encoding="utf-8") as move_file:
+            json.dump(log, move_file, indent=1)
         xm, dx, _ = metrics(load(Xp), cfg, netfile)
         rev = self_review(xm, a, d, log, mode)
         hard = ("Every moved part has a logged reason", "No layer transition", "Smallest courtyard gap not smaller", "No new courtyard overlap",
                 "No new pad copper in isolation rule areas", "Netlist, footprints, outline, copper unchanged", "Netlist, footprints, copper unchanged (outline and zones may scale)")
         fails = [c for c in rev if c["status"] == "FAIL" and c["check"] in hard] + ([] if valid(xm, a) else [dict(check="new hard label failure")])
+        growth = info.get("grow", {})
+        if growth.get("proximity_over") or growth.get("unresolved"):
+            fails.append(dict(check="unresolved growth or proximity constraints"))
         rep["versions"][tag] = dict(path=Xp, note="side balance" + (" + board growth" if mode == "grow" else "") + " + refine + labels", metrics=xm,
                                     diff=diff_summary(d), against="A", violations=bad, second_run=again, review=rev, info=info,
                                     rank=dict(**{tag: rank(xm)}, ref=rank(a)), rounds=hist,
@@ -390,8 +415,9 @@ def run(board, mode, out, cfg=None, netfile=None, baseline=None, rend=False, thr
         else:
             result = tag
     rep["result"] = result
-    json.dump(rep, open(f"{out}/report.json", "w"), indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
-    open(f"{out}/report.md", "w").write(md(rep))
+    with open(f"{out}/report.json", "w", encoding="utf-8") as report_file:
+        json.dump(rep, report_file, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+    (output / "report.md").write_text(md(rep), encoding="utf-8")
     if rend:
         for k, v in rep["versions"].items():
             render(v["path"], out, k, three)

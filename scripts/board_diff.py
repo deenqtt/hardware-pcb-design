@@ -21,6 +21,41 @@ mm = pcbnew.ToMM
 SILK = (pcbnew.F_SilkS, pcbnew.B_SilkS)
 
 
+def require_unrouted(board):
+    if len(board.GetTracks()):
+        raise ValueError("Board has tracks or vias. Physical placement modes require an unrouted board; use review or label mode.")
+
+
+def xy(point):
+    return point.x, point.y
+
+
+def pad_geometry(footprint):
+    """Pad properties in the footprint's local frame with front-side layer names."""
+    if footprint.IsFlipped():
+        footprint = pcbnew.FOOTPRINT(footprint)
+        footprint.Flip(footprint.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+    result = Counter()
+    for pad in footprint.Pads():
+        layers = tuple(pad.GetLayerSet().Seq())
+        copper_layers = [layer for layer in layers if pcbnew.IsCopperLayer(layer)]
+        shapes = []
+        for layer in copper_layers or [pad.GetLayer()]:
+            shape = pad.GetShape(layer)
+            vertices = ()
+            if shape == pcbnew.PAD_SHAPE_CUSTOM:
+                polygon = pad.GetCustomShapeAsPolygon(layer)
+                vertices = tuple(xy(polygon.CVertex(i)) for i in range(polygon.TotalVertices()))
+            shapes.append((layer, shape, xy(pad.GetSize(layer)), xy(pad.GetOffset(layer)),
+                           xy(pad.GetDelta(layer)), pad.GetRoundRectRadiusRatio(layer),
+                           pad.GetChamferRectRatio(layer), pad.GetChamferPositions(layer), vertices))
+        result[(pad.GetNumber(), xy(pad.GetFPRelativePosition()),
+                round(pad.GetFPRelativeOrientation().AsDegrees() % 360, 6) % 360,
+                pad.GetAttribute(), pad.GetDrillShape(), xy(pad.GetDrillSize()),
+                layers, tuple(shapes))] += 1
+    return result
+
+
 def ident(b):
     """{key: footprint}. Keys are stable between versions of one design."""
     F = list(b.GetFootprints())
@@ -92,6 +127,8 @@ def diff(a, b):
             r["placement"].append(dict(ref=n, before=p, after=q, distance=round(d, 3), rotated=abs((p[2] - q[2] + 180) % 360 - 180) > .01, side=p[3] != q[3]))
         if f.GetFPIDAsString() != g.GetFPIDAsString():
             r["footprint"].append((n, f.GetFPIDAsString(), g.GetFPIDAsString()))
+        if pad_geometry(f) != pad_geometry(g):
+            r["pad_geometry"].append(n)
         if f.GetValue() != g.GetValue():
             r["value"].append((n, f.GetValue(), g.GetValue()))
         P = lambda x: {(q_.GetNumber(), i): q_.GetNetname() for i, q_ in enumerate(sorted(x.Pads(), key=lambda q_: (q_.GetNumber(), q_.GetPosition().x, q_.GetPosition().y)))}

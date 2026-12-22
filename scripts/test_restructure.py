@@ -11,6 +11,26 @@ from classify import classify
 from rebalance import rebalance, height
 from grow import grow
 
+
+class Outline(unittest.TestCase):
+    def test_grow_scales_circular_outline(self):
+        b = board([("R1", R06, 10, 10, 0, "F")])
+        for drawing in list(b.GetDrawings()):
+            b.Remove(drawing)
+        circle = pcbnew.PCB_SHAPE(b, pcbnew.SHAPE_T_CIRCLE)
+        circle.SetLayer(pcbnew.Edge_Cuts)
+        circle.SetCenter(pcbnew.VECTOR2I(nm(20), nm(20)))
+        circle.SetEnd(pcbnew.VECTOR2I(nm(40), nm(20)))
+        circle.SetWidth(nm(.1))
+        b.Add(circle)
+        with self.assertRaisesRegex(ValueError, "uniform"):
+            grow(b, (1.1, 1.2), verbose=False)
+        self.assertAlmostEqual(mm(circle.GetRadius()), 20)
+        grow(b, 1.2, verbose=False)
+        self.assertAlmostEqual(mm(circle.GetRadius()), 24)
+        width = mm(b.GetBoardEdgesBoundingBox().GetWidth())
+        self.assertAlmostEqual(b._grow["outline_after"][0], width, places=2)
+
 LED = "LED_SMD:LED_0603_1608Metric"
 
 

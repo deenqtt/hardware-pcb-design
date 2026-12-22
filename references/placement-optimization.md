@@ -31,7 +31,7 @@ Default is single-sided. Use both sides only when top fill is too high (above ab
 - Keep bottom SMD at least 3 mm from hand-soldered through-hole pads [H].
 - Do not put bottom parts where they cut the pour that serves as heat spreader or return path.
 
-JLCPCB minimum part spacing in mm [S1]: 0603-0603 0.18; 1206-1206 0.35; 0603-1206 0.25; 0805-SOT 0.20; 0402-QFP 0.50; SOT-SOT 0.40; SOIC-SOIC 0.50; QFN-QFN 1.00; QFP-QFP 1.25. IPC courtyards normally exceed these for chips, but not for QFN and QFP pairs.
+Use the selected assembler's spacing matrix and measurement definitions. Examples from the [JLCPCB recommendations](https://jlcpcb.com/help/article/minimum-spacing-for-smd-components) are 0.18 mm for 0603–0603, 0.40 mm for 0805–SOT and 1.00 mm for 0603–QFN. Courtyard gap metrics are review hints. See the [placement evidence checklist](design-evidence.md#gate-2--placement-for-manufacturing-and-service) for enclosure, tooling, inspection, thermal and electrical checks.
 
 ## 3. Isolation
 
@@ -80,7 +80,7 @@ Distances alone passed on a board whose MDI order was reversed and whose clock c
 
 Tool: `scripts/silk_refdes.py` places and measures, `scripts/test_silk_refdes.py` guards it. All rules below are checked on the real letter shapes.
 
-- **Every** part has a visible reference: R, C, D, Q, U, J, test points, holes. Not under a body, washer or screw head, not on a pad or mask opening. No room is reported, never solved by hiding text or going below 0.8 / 0.15 mm.
+- Every fitted part is locatable on the assembly drawing. Keep required references, pin 1, polarity and service markings visible after assembly. Set text size and clearance from the selected fab profile. Explicitly record drawing locations for optional references omitted from silk.
 - **Two codes must not read as one.** "No overlap" is not enough: `H5` and `C410` 0.27 mm apart read as `H5C410`. On one reading line keep 0.8 of the text height between codes.
 - **Ownership is judged by position, not by the closest edge only.** Text that touches the corner of its own part but is centred beside another part belongs, for the reader, to the other part.
 - **Equal parts in a row share one label pattern** (side, angle, offset). If the row does not fit at the preferred size, the whole row takes the floor size, never single members. Every exception is listed.

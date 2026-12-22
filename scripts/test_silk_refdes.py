@@ -54,6 +54,37 @@ def fix(s, b, cfg=None):
 
 
 class Silk(unittest.TestCase):
+    def test_only_explicitly_located_refdes_may_be_hidden(self):
+        b = board([("R1", R06, 10, 10, 0, "F"), ("R2", R06, 18, 18, 0, "F")])
+        cfg = {"silkscreen": {"assembly_drawing": "assembly-top.pdf", "omit_refdes": {"R1": "A2"}}}
+        label(b, cfg, verbose=False)
+        self.assertFalse(b.FindFootprintByReference("R1").Reference().IsVisible())
+        self.assertTrue(b.FindFootprintByReference("R2").Reference().IsVisible())
+        self.assertEqual(measure(b, cfg)["hidden"], [])
+        self.assertEqual(measure(b)["hidden"], ["R1"])
+        with self.assertRaisesRegex(ValueError, "assembly_drawing"):
+            label(b, {"silkscreen": {"omit_refdes": {"R1": "A2"}}}, verbose=False)
+
+    def test_missing_configured_function_label_fails_measurement(self):
+        b = board([("J1", HDR, 20, 20, 0, "F")])
+        cfg = {"functions": [{"ref": "J1", "text": "INPUT", "source": "requirements"}]}
+        report = measure(b, cfg)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["missing_functions"], ["J1 'INPUT' (top)"])
+
+    def test_existing_function_text_near_wrong_component_fails_measurement(self):
+        from silk_refdes import function_texts
+
+        b = board([("J1", HDR, 10, 10, 0, "F"), ("J2", HDR, 30, 20, 0, "F")])
+        cfg = {"functions": [{"ref": "J1", "text": "INPUT", "source": "requirements"}]}
+        label(b, cfg, verbose=False)
+        self.assertTrue(measure(b, cfg)["ok"])
+        text = function_texts(b)[0]
+        text.SetPosition(pcbnew.VECTOR2I(nm(33), nm(24)))
+        report = measure(b, cfg)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["missing_functions"], ["J1 'INPUT' (top)"])
+
     def test_two_codes_read_as_one(s):
         b = board([("R1", R06, 10, 10, 0, "F"), ("C2", R06, 13, 10, 0, "F")])
         put(b, "R1", 10.5, 8.8); put(b, "C2", 12.3, 8.8)

@@ -59,6 +59,7 @@ Load ONLY files needed for active phase:
 | Reference / Tool | Scope |
 | :--- | :--- |
 | [references/workflow-repo-and-qa.md](references/workflow-repo-and-qa.md) | Repo, `pcb/rev-<x>/`, `${KIPRJMOD}`, 7 phases, boilerplate filter, `REQ->AC`, `PENDING`. |
+| [references/design-evidence.md](references/design-evidence.md) | Research and exact MPNs, pin mapping and worst-case calculations, placement acceptance, fab profiles and final silkscreen. Read the sections for the active phase. |
 | [references/schematic-and-components.md](references/schematic-and-components.md) | Real-Wired sheets, ERC/`PWR_FLAG`, UVLO, MLCC/XTAL/buses, BOM, banned parts, EMC/STO. |
 | [references/pcb-stackup-routing-si-pi.md](references/pcb-stackup-routing-si-pi.md) | Return paths, 2L/4L/6L, GND moat, placement, SMPS/QFN, IPC-2221/IEC 62368-1, pours. |
 | [references/placement-optimization.md](references/placement-optimization.md) | Phase 2: floorplan order, top/bottom choice, isolator corridor, heat, measurable Gate 2 checks. |
@@ -67,6 +68,7 @@ Load ONLY files needed for active phase:
 | [references/manufacturing-dfm-dft-docs.md](references/manufacturing-dfm-dft-docs.md) | Synced Gerber/ZIP/BOM/CPL/`SMT_Orientation_Audit`, `Qty FIT==CPL`, DFM/DFT, docs. |
 | [references/kicad-mcp-and-toolchain.md](references/kicad-mcp-and-toolchain.md) | `kicad-cli` 10.0.9, `gspe-python`, 7 broken MCP tools, `save_board`/`reload_board`/`refill_zones`. |
 | [scripts/pcb_calc.py](scripts/pcb_calc.py) | Physics CLI (`trace-width`, `via`, `crystal`, `i2c`, `clearance`, `power`, `impedance`, `critical-length`; `--help`). |
+| [scripts/pin_map.py](scripts/pin_map.py) | Check reviewed pin/net and exact-MPN assertions against KiCad XML netlist. |
 | [scripts/silk_refdes.py](scripts/silk_refdes.py) | Places and checks references and sourced function names: overlap, merged codes, ownership, row patterns, washers, reading direction. |
 | [scripts/placement_audit.py](scripts/placement_audit.py) | Local density, tight gaps, parts without 3D model, before/after: moved parts and every connection that got longer. |
 | [references/layout-automation.md](references/layout-automation.md) | Modes, classification, density causes, refine objective and weights, self-review, test map. Read before any revision. |
@@ -82,12 +84,12 @@ Load ONLY files needed for active phase:
 
 Never skip phases or advance without fresh output (`rc=0`):
 
-0. **Bootstrap:** Clarify specs; create lowercase repo, `requirements.md`, `MECHANICAL-CONTRACT.md`, `verification.md` (`PENDING`) → **STOP / Gate 0**.
-1. **Schematic:** Copy Preset `01`–`06`; wire Real-Wired `${KIPRJMOD}` sheets; run `pcb_calc.py` → **Gate 1:** `wires/labels >= 1.8`, `junctions > 0`, `ERC=0` (`0` exclusions).
-2. **Placement:** Lock `Edge.Cuts`, `H1..Hn`, connectors, UI; import netlist → **Gate 2:** `0.00 mm` lock, `0` overlap, Z-envelope clear.
+0. **Bootstrap and research:** Record requirements, power tree, interface states, safety basis, fab and assembly process, and mechanical contract before drawing. Set acceptance tests in `verification.md` → **Gate 0:** assumptions and open requirements that affect the design are visible, and lab checks are `PENDING`.
+1. **Schematic:** Compare viable exact MPNs, verify datasheet → symbol pin → footprint pad → expected net, document worst-case margins and part choices. Use readable local wires and hierarchical interfaces → **Gate 1:** reviewed pin map matches the exported netlist, PDF readable, ERC findings resolved and exclusions documented. Apply a reviewed project ruleset.
+2. **Placement:** Lock mechanical anchors and plan current loops, return paths, isolation, thermal paths and routing. Compare viable layouts with evidence for assembly, inspection, probe, rework and enclosure access → **Gate 2:** geometric and project-specific constraints pass. Physical automation requires an unrouted board.
 3. **Routing:** Pre-route/Lock critical nets → FreeRouting (`F/B.Cu`, `+0.02mm` guard) → 45° hygiene, `Remove islands: Always` → **Gate 3:** `kicad-cli pcb drc --refill-zones --save-board --schematic-parity` (`0` errors/unconn/parity/DRU).
 4. **CAD & Sticker:** `Build123d` `case.py` (`0.00 mm` datum) + 1:1 `sticker.py` (no PCB Rev) → **Gate 4:** `checks.json` `100%` B-Rep, `0.0 mm³` interference, watertight STLs.
-5. **PCBA Fab:** Sync `out/gerber/*`, ZIP, `manufacturing/rev-<x>/*` → **Gate 5:** `Qty FIT == CPL rows` + `SMT_Orientation_Audit` + 3D preview.
+5. **PCBA Fab:** Sync Gerbers, BOM, CPL and assembly drawing to the same revision and variant → **Gate 5:** fitted references traceable, final silk legible and unclipped, and orientation checked against exact parts and CPL.
 6. **Docs & PR:** Sync READMEs/`CHANGELOG.md`/`verification.md` → **Gate 6:** Clean PR (no `*.dsn`/`*.ses`/`tmp-*`/scratch).
 7. **Lab Bring-Up:** Bench power-on, thermal, Hi-Pot, EMC, fit → **QA Law:** Lab rows stay **`PENDING`** until measured.
 
@@ -95,15 +97,15 @@ Never skip phases or advance without fresh output (`rc=0`):
 
 | Shortcut (DON'T) | Engineering Reality (DO) |
 | :--- | :--- |
-| Net-label soup | Fails Gate 1 (`wires/labels >= 1.8`). Wire left-to-right. |
-| Skip `pcb_calc.py` (guess trace/via/22pF) | Run `pcb_calc.py`. 24V+TVS clamps ~48V → `0.60mm`, not `0.30mm`. |
+| Net-label soup | Wire local circuit paths visibly. Use hierarchy and buses where they help the reader. Verify expected nets against the export. |
+| Guess trace, via or capacitor values | Use reviewed calculations and exact component data, with tolerances, worst-case conditions and margins. |
 | `via_hole` / `A.Layer==B.Layer` in DRU | KiCad 10 compile error. Use `hole_size`; omit `A.Layer==B.Layer`. |
 | FreeRouting hot-loop/TVS/diff-pair/AC | Wrecks EMI/Z0/creepage. Pre-route & lock critical nets first. |
 | Expect `.dsn` to read `.kicad_dru` | `.dsn` ignores `.kicad_dru`. Set `+0.02mm` Net Classes + 4L keepouts. |
 | `B0505S` SIP-4 / `GDT 90V` / `AOD403` | Banned: `B0505XT-1WR3` SMD, `2036-23-SM` 230V CM-only, `SQJ461EP`. |
 | Print PCB Rev on casing/sticker | Breaks cross-rev reuse. Put Rev on `F.SilkS` only. |
 | Claim lab `PASS` from ERC/DRC/B-Rep | CAD proves layout only. Keep lab tests `PENDING`. |
-| Hide refdes because it is dense | Every part needs a readable label. Text first, then move only the blocking part, run `silk_refdes.py`, 0 wrong. |
+| Hide refdes without a locator | Make every fitted reference findable in the assembly drawing. Keep required marks on the board. Use explicit drawing locations to omit selected optional refdes. |
 | "Labels do not overlap, so they are fine" | Codes can still read as one, or as the neighbour's. Use the merged and ownership checks, then look at the picture. |
 | Re-place the whole board after a review | `layout.py --mode full`: A baseline, B text only, C logged moves. C only if valid and better than B. |
 | "Looks tidier, so it is better" / a part changed side quietly | Every move needs a measured trigger and a fix; side change and rotation are violations unless decided and logged. |

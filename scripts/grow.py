@@ -26,6 +26,7 @@ import numpy as np
 import pcbnew
 from silk_refdes import mm, nm
 from classify import classify
+from board_diff import require_unrouted
 from placement_refine import Board, RULES as PRULES, boxes_dist
 
 RULES = dict(edge_bind=1.0, edge_lock=5.0, anchor_reach=5.0, anchor_ratio=3.0, anchor_area=12.0, max_scale=1.5,
@@ -44,8 +45,14 @@ def grow(b, s, cls=None, cfg=None, netfile=None, verbose=True):
     sx, sy = (s, s) if np.isscalar(s) else s
     if max(sx, sy) > R["max_scale"] or min(sx, sy) < 1.0:
         raise ValueError(f"scale {sx}, {sy} outside 1.0 .. {R['max_scale']}")
-    if len(b.GetTracks()):
-        raise ValueError("board has tracks or vias: grow is for unrouted boards (re-route after a size change)")
+    require_unrouted(b)
+    if sx != sy and any(
+        isinstance(drawing, pcbnew.PCB_SHAPE)
+        and drawing.GetLayer() == pcbnew.Edge_Cuts
+        and drawing.GetShape() in (pcbnew.SHAPE_T_CIRCLE, pcbnew.SHAPE_T_ARC)
+        for drawing in b.GetDrawings()
+    ):
+        raise ValueError("Board outlines with circles or arcs require uniform growth.")
     cls = cls or classify(b, netfile, cfg)
     PR = {**PRULES, **cfg.get("placement", {})}
     PR["weights"] = {**PRULES["weights"], **cfg.get("placement", {}).get("weights", {})}
@@ -194,7 +201,10 @@ def grow(b, s, cls=None, cfg=None, netfile=None, verbose=True):
             elif t == pcbnew.SHAPE_T_ARC:
                 dr.SetArcGeometry(vec(P(mm_pt(dr.GetStart()))), vec(P(mm_pt(dr.GetArcMid()))), vec(P(mm_pt(dr.GetEnd()))))
             elif t == pcbnew.SHAPE_T_CIRCLE:
-                dr.SetCenter(vec(P(mm_pt(dr.GetCenter()))))
+                center = vec(P(mm_pt(dr.GetCenter())))
+                endpoint = vec(P(mm_pt(dr.GetEnd())))
+                dr.SetCenter(center)
+                dr.SetEnd(endpoint)
             elif t == pcbnew.SHAPE_T_POLY:
                 ps = dr.GetPolyShape()
                 for k in range(ps.TotalVertices()):
@@ -262,7 +272,8 @@ def grow(b, s, cls=None, cfg=None, netfile=None, verbose=True):
             k = m["trigger"].split("; ")[1].split(" (")[0] if "; " in m["trigger"] else m["op"]
             kinds[k] = kinds.get(k, 0) + 1
         print(f"outline {e[2] - e[0]:.1f} x {e[3] - e[1]:.1f} -> {ne[2] - ne[0]:.1f} x {ne[3] - ne[1]:.1f} mm; parts {kinds}")
-    b._grow = dict(proximity_over=prox_bad(extra), settled=sum(m["op"] == "grow-settle" for m in log), unresolved=unresolved, scale=[sx, sy], outline_before=[round(e[2] - e[0], 2), round(e[3] - e[1], 2)], outline_after=[round(ne[2] - ne[0], 2), round(ne[3] - ne[1], 2)])
+    bounds = b.GetBoardEdgesBoundingBox()
+    b._grow = dict(proximity_over=prox_bad(extra), settled=sum(m["op"] == "grow-settle" for m in log), unresolved=unresolved, scale=[sx, sy], outline_before=[round(e[2] - e[0], 2), round(e[3] - e[1], 2)], outline_after=[round(mm(bounds.GetWidth()), 2), round(mm(bounds.GetHeight()), 2)])
     return log
 
 

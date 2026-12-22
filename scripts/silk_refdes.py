@@ -6,7 +6,7 @@
                                                      place labels, save OUT, measure OUT. Parts and copper are never touched.
 
 Rules
-  - every part has a visible reference, outside bodies, screw heads, pads and mask openings, nearest to its own part
+  - references are visible unless explicitly located in an assembly drawing; printed labels must belong to their part
   - two codes on one reading line keep a word gap, otherwise they read as one code ("H5C410")
   - rows and columns of equal parts use one label pattern
   - text size follows the class of the part; the floor size is a fallback that is reported, never a silent shrink
@@ -257,7 +257,7 @@ def rows(items):
 class Side:
     """All labels of one board side."""
 
-    def __init__(s, b, back, R, functions, old=None):
+    def __init__(s, b, back, R, functions, old=None, omitted=()):
         s.b, s.back, s.R = b, back, R
         old = old or {}
         G = s.G = R["raster"]
@@ -293,7 +293,8 @@ class Side:
             a.owner = a.name
             a.prev = old.get(a.name)
             s.bodies.append((a.name, a.body))
-            s.items.append(a)
+            if a.name not in omitted:
+                s.items.append(a)
         F = {f.GetReference(): f for f in b.GetFootprints()}
         for e_ in functions:
             f = F[e_["ref"]]
@@ -304,8 +305,8 @@ class Side:
             t.SetText(e_["text"])
             a.name, a.text, a.fn, a.group, a.fp, a.rot = f"{e_['ref']}{'.' + e_['pad'] if e_.get('pad') else ''}:{e_['text']}", t, e_, e_.get("set", e_["ref"]), "", 0
             a.kind = "function"
-            a.h = e_.get("h", R["classes"]["ic"][0])
-            a.stroke = e_.get("stroke", max(R["floor"][1], round(a.h * .15, 2)))
+            a.h = max(R["floor"][0], e_.get("h", R["classes"]["ic"][0]))
+            a.stroke = max(R["floor"][1], e_.get("stroke", round(a.h * .15, 2)))
             pads = [box(p.GetBoundingBox()) for p in f.Pads() if p.GetNumber() == e_["pad"]] if e_.get("pad") else [body(f)]
             a.body = a.clear = pads[0]
             a.c = (a.body[0] + a.body[2]) / 2, (a.body[1] + a.body[3]) / 2
@@ -671,7 +672,24 @@ def off_pattern(rows_):
 def rules(cfg):
     R = {**RULES, **cfg.get("rules", {})}
     R["classes"] = {**RULES["classes"], **cfg.get("rules", {}).get("classes", {})}
+    R["classes"] = {k: [max(h, R["floor"][0]), max(stroke, R["floor"][1])]
+                    for k, (h, stroke) in R["classes"].items()}
     return R
+
+
+def assembly_locations(b, cfg):
+    policy = cfg.get("silkscreen", {})
+    drawing = policy.get("assembly_drawing", "")
+    omitted = policy.get("omit_refdes", {})
+    if not isinstance(omitted, dict) or any(not isinstance(location, str) or not location.strip()
+                                          for location in omitted.values()):
+        raise ValueError("silkscreen.omit_refdes must map each reference to a location in the assembly drawing")
+    if omitted and (not isinstance(drawing, str) or not drawing.strip()):
+        raise ValueError("silkscreen.assembly_drawing is required to omit references")
+    unknown = sorted(omitted.keys() - {f.GetReference() for f in b.GetFootprints()})
+    if unknown:
+        raise ValueError(f"silkscreen.omit_refdes contains unknown references: {', '.join(unknown)}")
+    return drawing, omitted
 
 
 def label(b, cfg=None, verbose=True):
@@ -679,14 +697,19 @@ def label(b, cfg=None, verbose=True):
     cfg = cfg or {}
     R = rules(cfg)
     fun, refused = load_functions(b, cfg)
+    _, omitted = assembly_locations(b, cfg)
     old = {}
+    hidden = 0
     for f in b.GetFootprints():
         t = f.Reference()
+        if f.GetReference() in omitted and t.IsVisible() and t.GetLayer() in (pcbnew.F_SilkS, pcbnew.B_SilkS):
+            t.SetVisible(False)
+            hidden += 1
         if t.IsVisible() and t.GetLayer() == silk_layer(f.IsFlipped()):
             old[f.GetReference()] = dict(ink=ink(t), ang=round(t.GetTextAngleDegrees()) % 360, h=mm(t.GetTextHeight()), pos=(t.GetPosition().x, t.GetPosition().y), w=t.GetTextSize().x, s=t.GetTextThickness())
     for t in function_texts(b):
         old["fn", t.GetText(), t.GetLayer() == pcbnew.B_SilkS, round(mm(t.GetPosition().x)), round(mm(t.GetPosition().y))] = dict(ink=ink(t), ang=round(t.GetTextAngleDegrees()) % 360, h=mm(t.GetTextHeight()), pos=(t.GetPosition().x, t.GetPosition().y), w=t.GetTextSize().x, s=t.GetTextThickness())
-    sides = [Side(b, back, R, fun, old) for back in (False, True)]
+    sides = [Side(b, back, R, fun, old, omitted) for back in (False, True)]
     for g in list(b.Groups()):
         if g.GetName() == GROUP:
             for t in list(g.GetItems()):
@@ -695,7 +718,7 @@ def label(b, cfg=None, verbose=True):
     grp = pcbnew.PCB_GROUP(b)
     grp.SetName(GROUP)
     b.Add(grp)
-    rep = dict(refused=refused, dropped=[], unplaced=[], floor_size=[], kept=[], moved=0)
+    rep = dict(refused=refused, dropped=[], unplaced=[], floor_size=[], kept=[], moved=hidden)
     for s in sides:
         s.solve()
         rep["dropped"] += s.dropped
@@ -747,13 +770,61 @@ def label(b, cfg=None, verbose=True):
     return rep
 
 
+def measure_functions(board, entries, reach):
+    """Match each configured function to separate printed text near the declared part or pad."""
+    texts = defaultdict(list)
+    for text in function_texts(board):
+        texts[text.GetLayer(), text.GetText()].append(ink(text))
+
+    expected = defaultdict(list)
+    for entry in entries:
+        ref, text = entry["ref"], entry["text"]
+        foot = board.FindFootprintByReference(ref)
+        side = entry.get("side", "bottom" if foot.IsFlipped() else "top")
+        pad = entry.get("pad")
+        pads = [(p.GetNumber(), box(p.GetBoundingBox())) for p in foot.Pads()] if pad else []
+        target = next(rect for number, rect in pads if number == pad) if pad else body(foot)
+        owner = f"{ref}.{pad}" if pad else ref
+        expected[silk_layer(side == "bottom"), text].append((owner, side, target, pad, pads))
+
+    missing, pin_mismatch = [], []
+    for key, targets in expected.items():
+        printed = texts[key]
+        options = sorted(
+            (claim(glyph, target), i, j)
+            for i, (_, _, target, _, _) in enumerate(targets)
+            for j, glyph in enumerate(printed)
+            if rgap(glyph, target) <= reach + .1
+        )
+        matched, used = set(), set()
+        for _, i, j in options:
+            if i in matched or j in used:
+                continue
+            matched.add(i)
+            used.add(j)
+            owner, _, _, pad, pads = targets[i]
+            if pad:
+                closest = min(pads, key=lambda p: claim(printed[j], p[1]))[0]
+                if closest != pad:
+                    pin_mismatch.append(f"{owner} '{key[1]}' sits at pad {closest}")
+        for i, (owner, side, _, pad, _) in enumerate(targets):
+            if i not in matched:
+                missing.append(f"{owner} '{key[1]}' ({side})")
+                if pad and len(used) < len(printed):
+                    pin_mismatch.append(f"{owner} '{key[1]}' is outside the expected pad's label area")
+    return missing, pin_mismatch
+
+
 def measure(b, cfg=None):
     """Independent check on the real letter shapes. b is a board or a path."""
     b = pcbnew.LoadBoard(b) if isinstance(b, str) else b
-    R = rules(cfg or {})
-    res = dict(labels=0, functions=0, hidden=[], touch=[], close=[], merged=[], ambiguous=[], small=[], turned=[], intruder=[], pin_label=[], off_pattern=[], block_mixed=[], groups=0, min_text_gap=9.0, min_text_to_item=9.0)
-    cfgf = [e for e in (cfg or {}).get("functions", []) if e.get("pad")]
-    fun = {t.m_Uuid.AsString() for t in function_texts(b)}
+    cfg = cfg or {}
+    R = rules(cfg)
+    drawing, omitted = assembly_locations(b, cfg)
+    configured, refused = load_functions(b, cfg)
+    missing, pin_mismatch = measure_functions(b, configured, R["reach"])
+    res = dict(labels=0, functions=0, hidden=[], touch=[], close=[], merged=[], ambiguous=[], small=[], turned=[], intruder=[], pin_label=pin_mismatch, off_pattern=[], block_mixed=[], groups=0, min_text_gap=9.0, min_text_to_item=9.0,
+               missing_functions=missing, refused_functions=refused, assembly_drawing=drawing, omitted_refdes={})
     for back in (False, True):
         F = [f for f in b.GetFootprints() if f.IsFlipped() == back and prefix(f.GetReference()) not in R["ignore"]]
         B = {f.GetReference(): body(f) for f in F}
@@ -761,7 +832,11 @@ def measure(b, cfg=None):
         for f in sorted(F, key=lambda f: f.GetReference()):
             t = f.Reference()
             if not t.IsVisible() or t.GetLayer() != silk_layer(back):
-                res["hidden"].append(f.GetReference())
+                ref = f.GetReference()
+                if ref in omitted and (not t.IsVisible() or t.GetLayer() not in (pcbnew.F_SilkS, pcbnew.B_SilkS)):
+                    res["omitted_refdes"][ref] = omitted[ref]
+                else:
+                    res["hidden"].append(ref)
             else:
                 L.append((f.GetReference(), t))
         res["labels"] += len(L)
@@ -834,21 +909,8 @@ def measure(b, cfg=None):
             hitrow = [(its[j].name, its[k].name) for j, k in line_pairs(its, idx[n], near) if its[j].name in pos and its[k].name in pos and between(np.array([q]), np.array([270 if v else 0]), np.array([hs[n]]), row(its[j].name), row(its[k].name))[0]]
             if hitrow:
                 res["intruder"].append(f"{n} in the label line of {hitrow[0][0]}/{hitrow[0][1]}")
-        # a pin label must sit nearest to its own pad
-        for e in cfgf:
-            f = b.FindFootprintByReference(e["ref"])
-            if not f or f.IsFlipped() != back and e.get("side", "bottom" if f.IsFlipped() else "top") != ("bottom" if back else "top"):
-                continue
-            T = [t for t in function_texts(b) if t.GetText() == e["text"] and t.GetLayer() == silk_layer(back)]
-            if not T:
-                continue
-            P = [(p, box(p.GetBoundingBox())) for p in f.Pads()]
-            t = min(T, key=lambda t: rgap(ink(t), body(f)))
-            near = min(P, key=lambda v: claim(ink(t), v[1]))[0]
-            if near.GetNumber() != e["pad"]:
-                res["pin_label"].append(f"{e['ref']}.{e['pad']} '{e['text']}' sits at pad {near.GetNumber()}")
     res["min_text_gap"], res["min_text_to_item"] = round(res["min_text_gap"], 3), round(res["min_text_to_item"], 3)
-    res["ok"] = not any(res[k] for k in ("hidden", "touch", "close", "merged", "ambiguous", "small", "turned", "intruder", "pin_label"))
+    res["ok"] = not any(res[k] for k in ("hidden", "touch", "close", "merged", "ambiguous", "small", "turned", "intruder", "pin_label", "missing_functions", "refused_functions"))
     return res
 
 

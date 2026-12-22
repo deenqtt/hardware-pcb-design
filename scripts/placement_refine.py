@@ -32,6 +32,7 @@ import numpy as np
 import pcbnew
 from silk_refdes import RULES as SILK, body, box, hit, ink, mm, nm, prefix, screw
 from classify import classify
+from board_diff import require_unrouted
 
 RULES = dict(
     reach={"FLEXIBLE": 2.0, "PREFERRED_POSITION": 1.0, "RESTRICTED": .5},
@@ -398,6 +399,7 @@ def respace(B, ax, run, why, R, count, rnd):
 
 def refine(b, cls, cfg=None, measured=None, dens=None, verbose=True):
     """Moves parts of board b in place. Returns the move log."""
+    require_unrouted(b)
     cfg = cfg or {}
     R = {**RULES, **cfg.get("placement", {})}
     R["weights"] = {**RULES["weights"], **cfg.get("placement", {}).get("weights", {})}

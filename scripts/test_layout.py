@@ -2,6 +2,7 @@
 """Regression tests T13-T40 for layout.py, placement_refine.py, classify.py, density.py, board_diff.py on synthetic boards.
 No project data.   python3 test_layout.py [-k T2]      (test_silk_refdes.py holds the label cases T01-T12 style)"""
 import os, tempfile, unittest
+from pathlib import Path
 import numpy as np
 import pcbnew
 from test_silk_refdes import board, copy, put, R06, C08, SO8, M3, HDR
@@ -40,6 +41,85 @@ def cluster(b_parts, extra=()):
 
 
 class Modes(unittest.TestCase):
+    def test_label_rejects_modified_pad_with_same_library_id(self):
+        before = board([("R1", R06, 10, 10, 0, "F")])
+        after = copy(before)
+        pad = after.FindFootprintByReference("R1").FindPadByNumber("1")
+        pad.SetSize(pcbnew.VECTOR2I(nm(8), nm(8)))
+        pad.SetPosition(pcbnew.VECTOR2I(nm(25), nm(25)))
+        self.assertIn("pad_geometry", enforce(diff(before, after), "label"))
+
+    def test_layout_output_cannot_overwrite_input_or_alias(self):
+        from layout import run
+
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d)
+            for filename, alias in (("B.kicad_pcb", False), ("original.kicad_pcb", True)):
+                with self.subTest(filename=filename):
+                    out = directory / filename.split(".")[0]
+                    out.mkdir()
+                    source = out / filename
+                    b = board([("R1", R06, 10, 10, 0, "F")])
+                    b.FindFootprintByReference("R1").Reference().SetVisible(False)
+                    pcbnew.SaveBoard(str(source), b)
+                    if alias:
+                        os.link(source, out / "B.kicad_pcb")
+                    original = source.read_bytes()
+                    with self.assertRaisesRegex(ValueError, "overwrite"):
+                        run(str(source), "label", str(out))
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertFalse((out / "A.kicad_pcb").exists())
+
+    def test_layout_rejects_physical_modes_on_routed_board(self):
+        from layout import run
+        from rebalance import rebalance
+
+        b = board([("R1", R06, 10, 10, 0, "F")])
+        track = pcbnew.PCB_TRACK(b)
+        track.SetStart(pcbnew.VECTOR2I(nm(10), nm(10)))
+        track.SetEnd(pcbnew.VECTOR2I(nm(11), nm(10)))
+        track.SetWidth(nm(.2))
+        b.Add(track)
+        with self.assertRaisesRegex(ValueError, "tracks or vias"):
+            refine(b, classify(b), verbose=False)
+        with self.assertRaisesRegex(ValueError, "tracks or vias"):
+            rebalance(b, verbose=False)
+        with tempfile.TemporaryDirectory() as d:
+            source = Path(d) / "input.kicad_pcb"
+            pcbnew.SaveBoard(str(source), b)
+            out = Path(d) / "out"
+            for mode in ("placement", "full", "rebalance", "grow"):
+                with self.subTest(mode=mode):
+                    with self.assertRaisesRegex(ValueError, "tracks or vias"):
+                        run(str(source), mode, str(out))
+            self.assertFalse(out.exists())
+            self.assertEqual(run(str(source), "label", str(out))["result"], "B")
+
+    def test_model_file_does_not_verify_height_or_access(self):
+        from layout import metrics, self_review
+
+        with tempfile.TemporaryDirectory() as d:
+            model = Path(d) / "invalid.step"
+            model.write_text("this is not a valid STEP model")
+            b = board([("R1", R06, 10, 10, 0, "F")])
+            f = b.FindFootprintByReference("R1")
+            f.Models().clear()
+            m = pcbnew.FP_3DMODEL()
+            m.m_Filename = str(model)
+            f.Add3DModel(m)
+            checks = {r["check"]: r["status"] for r in self_review(metrics(b, {}, None)[0])}
+            self.assertEqual(checks["Height and access after assembly"], "NOT VERIFIED")
+
+    def test_i2c_rejects_window_without_e24_value(self):
+        import contextlib
+        import io
+        from pcb_calc import main
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main(["i2c", "--cbus", "361"]), 1)
+        self.assertNotIn("Recommended", output.getvalue())
+
     def label_only(s, b, cfg=None):
         before = copy(b)
         label(b, cfg, verbose=False)
@@ -256,7 +336,7 @@ class Placement(unittest.TestCase):
         """Versions are written to another folder; ${KIPRJMOD} must still mean the project folder (seen: 6 false 'no model')."""
         import tempfile, os
         from placement_audit import models
-        d = tempfile.mkdtemp(); os.makedirs(f"{d}/prj/3dmodels"); open(f"{d}/prj/3dmodels/x.step", "w").write("x")
+        d = tempfile.mkdtemp(); os.makedirs(f"{d}/prj/3dmodels"); Path(f"{d}/prj/3dmodels/x.step").write_text("x")
         b = board([("R1", R06, 10, 10, 0, "F")])
         f = b.FindFootprintByReference("R1")
         m = pcbnew.FP_3DMODEL(); m.m_Filename = "${KIPRJMOD}/3dmodels/x.step"; f.Models().clear(); f.Models().push_back(m)

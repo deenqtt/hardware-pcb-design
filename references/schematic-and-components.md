@@ -18,9 +18,9 @@ For any multi-IC or industrial board, split into a thin root sheet plus lowercas
 - **`05_ui_indicators.kicad_sch`:** Status/channel LEDs, light-bar, DIP/tactile switches, buzzer, display connector.
 - **`06_io_channels.kicad_sch`** *(split upper/lower if high channel count)*: Field terminal blocks, per-pin TVS/PTC, analog AFE/filters, DI/DO/relay/gate-driver stages.
 
-### Real-Wired Drafting & Naming Discipline (HARD LAW)
-- **Zero Net-Label-Only Soup:** Components inside a functional block (protection chain, feedback divider, RC filter, decoupling, crystal, transistor/opto, pulls) **MUST** connect with orthogonal physical wires + explicit junctions on a strict **`1.27 mm` (`50 mil`) or `2.54 mm` grid**. KiCad 10 GSPE presets enforce `isolated_pin_label = error` to reject net-label soup automatically.
-- **Wiring Density Metrics:** **`junctions > 0`** and **`wires / (local_labels + global_labels) >= 1.8`** (benchmark `GSPE-6015 Rev F`: 936 wires, 266 junctions, ratio 3.87).
+### Drafting and naming
+- Start with [requirements, component research and the pin map](design-evidence.md). Use orthogonal local wires for chains that must be traceable on the page. Use explicit junctions at real branches, scoped names at sheet boundaries, and buses for groups of signals. Keep pins and connections on the project grid.
+- Treat wire and junction counts as review hints. A valid series chain can have zero junctions. A bus or hierarchical sheet can legitimately use many labels.
 - **Flow & Geometry:** Positive rails point UP, GND points DOWN; signals flow **left → right** (input/protection → IC → output/filter); power flows **top → bottom**; **ZERO 4-way wire junctions** (stagger into two 3-way T-junctions); group blocks in numbered frames (`01`, `02`, ...) with inline engineering formulas (UVLO, divider math, DNP bring-up notes).
 - **Official Power Symbols Only:** Always use KiCad power symbols (`+24V_IN`, `+5V0_MAIN`, `+3V3_DIG`, `+3V3_ANA`, `+5V_ISO`, `GND`/`PGND`/`AGND`, `GND_ISO`, `PE_CHASSIS`), never plain net labels for supply rails. Avoid vague `VCC`/`VDD` on multi-rail boards. Never split the primary board GND plane (`PGND`/`AGND` net-tie locally only; `GND_ISO` is strictly galvanically isolated).
 - **Pre/Post-Protection Net Separation:** Name nets cleanly across protection stages (`VIN` → `VIN_FUSED` → `VIN_CMC` → `VIN_OK`; `CH0_EXT` → `CH0_PROT`) so KiCad `NetClass` and `.kicad_dru` surge/isolation rules match automatically.
@@ -49,7 +49,7 @@ kicad-cli sch erc --severity-all --exit-code-violations --format json -o out/rev
 kicad-cli sch export netlist -o out/<PROJECT>.net <PROJECT>.kicad_sch
 kicad-cli sch export pdf -o schematic.pdf <PROJECT>.kicad_sch
 ```
-Audit `out/<PROJECT>.net` (`0` single-node connected nets, IC pinout/rail cross-check, component count == `BOM.csv`), verify real-wired ratio (`>= 1.8`, `junctions > 0`), and visually inspect `schematic.pdf` (`0` overlapping text/labels on A4/A3).
+Compare `out/<PROJECT>.net` against the independently reviewed pin map and BOM. Resolve unexplained single-node nets and any pin, pad, rail or net mismatch. Inspect `schematic.pdf` at the intended reading size and resolve overlapping text, labels and unclear paths.
 
 ---
 
