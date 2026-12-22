@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.kicad_prl
+*.kicad_pcb-bak
+fp-info-cache
+/out/
+/tmp/
