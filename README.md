@@ -34,30 +34,126 @@ Each mode is explained in `references/layout-automation.md`.
 
 ## Requirements
 
+- Git and at least one signed-in CLI. Install the CLI first if you do not have it yet. [Codex](https://learn.chatgpt.com/docs/codex/cli) · [Claude Code](https://code.claude.com/docs/en/setup) · [Antigravity CLI](https://antigravity.google/docs/getting-started/)
 - KiCad 10.0.x with its Python module `pcbnew` (tested with 10.0.9), and `kicad-cli` on `PATH`.
 - Python 3.12 with `numpy`, `shapely` and `scipy` (tested with numpy 2.4, shapely 2.1, scipy 1.17).
 - Optional:
   - FreeRouting 2.6 for autorouting;
   - `build123d` for the enclosure and sticker tools described in `references/cad-enclosure-and-sticker.md`.
 
-`pcbnew` must be importable by the same `python3` that runs the scripts. On Linux, the system Python that KiCad
-installs is usually the one to use.
+The skill instructions load independently of KiCad. The layout scripts need a Python interpreter that imports
+`pcbnew`, NumPy, Shapely and SciPy in the same environment. `pcb_calc.py` and `pin_map.py` use the Python standard
+library. A FreeRouting installation is optional for a separate routing task. This repo does not ship a trace router.
+
+On Ubuntu, use the Python environment that can see the KiCad installation. Check it from the same shell where you
+will start the agent.
+
+```bash
+kicad-cli version
+python3 -c 'import pcbnew, numpy, shapely, scipy; print(pcbnew.Version())'
+```
+
+On native Windows, start with the Python bundled with your KiCad 10.0 installation. Adjust `$kicadBin` if you
+installed KiCad elsewhere. Use that interpreter for the layout scripts and their dependencies.
+
+```powershell
+$kicadBin = Join-Path $env:ProgramFiles 'KiCad\10.0\bin'
+$kicadPython = Join-Path $kicadBin 'python.exe'
+& (Join-Path $kicadBin 'kicad-cli.exe') version
+& $kicadPython -c 'import pcbnew, numpy, shapely, scipy; print(pcbnew.Version())'
+```
+
+If the second command fails, resolve the Python environment before running layout automation and tell your agent
+which interpreter passed the check. On Windows, use WSL with the Ubuntu setup if your KiCad Python environment
+is easier to configure there. Run the CLI, install the skill and check KiCad from the same WSL environment.
+[KiCad Python bindings](https://dev-docs.kicad.org/en/apis-and-binding/pcbnew/)
 
 ## Install
 
-Clone the repository once, then link it into each agent's skills folder:
+### Ubuntu and other Linux systems
+
+Run the install line for each CLI you want to use. Codex and Antigravity can share a single checkout.
 
 ```bash
-git clone https://github.com/deenqtt/hardware-pcb-design.git ~/.agents/skills/hardware-pcb-design
-cd ~/.agents/skills/hardware-pcb-design
-./install.sh          # links it for Claude Code, Codex and Antigravity (only for the agents that are installed)
+repo=https://github.com/deenqtt/hardware-pcb-design.git
+
+# Codex CLI and Antigravity CLI (shared)
+git clone "$repo" "$HOME/.agents/skills/hardware-pcb-design"
+
+# Claude Code
+git clone "$repo" "$HOME/.claude/skills/hardware-pcb-design"
 ```
 
-Every agent reads the same folder, so a `git pull` updates all of them at once.
+For an Antigravity-only install, use this command in place of the shared install.
+
+```bash
+git clone https://github.com/deenqtt/hardware-pcb-design.git "$HOME/.gemini/config/skills/hardware-pcb-design"
+```
+
+For one checkout across all three tools, run `bash ~/.agents/skills/hardware-pcb-design/install.sh`
+after the shared clone and use its Claude symlink in place of a second clone.
+
+### Windows PowerShell
+
+Open PowerShell with Git on `PATH`. These commands clone directly into the skill folders.
+
+```powershell
+$repo = 'https://github.com/deenqtt/hardware-pcb-design.git'
+
+# Codex CLI and Antigravity CLI (shared)
+git clone $repo (Join-Path $HOME '.agents\skills\hardware-pcb-design')
+
+# Claude Code
+git clone $repo (Join-Path $HOME '.claude\skills\hardware-pcb-design')
+```
+
+For an Antigravity-only install, use this command in place of the shared install.
+
+```powershell
+git clone https://github.com/deenqtt/hardware-pcb-design.git (Join-Path $HOME '.gemini\config\skills\hardware-pcb-design')
+```
+
+To update an existing install, run `git pull --ff-only` in each actual checkout. Reopen the CLI if the
+updated skill does not appear. In an open Antigravity CLI session, `/skills reload` refreshes the list.
+An Antigravity-specific copy takes precedence over a shared copy with the same name. Keep one active copy
+per CLI when testing.
+[Codex skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) ·
+[Claude Code skill locations](https://code.claude.com/docs/en/skills#choose-where-skills-load) ·
+[Antigravity CLI skill locations](https://antigravity.google/docs/skills/?tab=ide#antigravity-cli)
+
+### Uninstall
+
+Move the `hardware-pcb-design` folder outside the corresponding skills directory. If you used the Bash
+installer, remove its `hardware-pcb-design` symlink from `~/.claude/skills` as well. For older installs,
+check for same-name links in `~/.codex/skills` and `~/.gemini/antigravity/skills` and remove any you created.
+Restart the CLI or reload its skills list after the change.
 
 ## Use
 
-From an agent, describe the PCB task. The skill triggers on KiCad, PCB, schematic, DRC and similar words.
+Start the CLI from your PCB project's folder and type the invocation **inside its prompt**.
+
+| CLI | Start from the terminal | Type at the agent prompt |
+| --- | --- | --- |
+| Codex | `codex` | `$hardware-pcb-design` |
+| Claude Code | `claude` | `/hardware-pcb-design` |
+| Antigravity | `agy` | `/hardware-pcb-design` |
+
+The name loads the skill. Add the task right after it so the agent knows which file and phase to work on.
+For the first test, use an existing board and ask for a read-only review. For example, in Codex:
+
+```text
+$hardware-pcb-design Review pcb/rev-a/board.kicad_pcb. Run layout.py in review mode,
+write the report to out/pcb-review, and report the top placement and silkscreen findings.
+Keep board files untouched and leave routing out of this test.
+```
+
+Use the same task after `/hardware-pcb-design` in Claude Code or Antigravity. For a new schematic, ask the
+agent to start from `requirements.md` and produce the power tree, component shortlist with datasheet citations,
+and pin map before drawing. An ordinary prompt can also trigger the skill, but the explicit invocation makes
+the first test easier to reproduce.
+[Codex skills](https://learn.chatgpt.com/docs/build-skills) ·
+[Claude Code skills](https://code.claude.com/docs/en/skills) ·
+[Antigravity slash commands](https://antigravity.google/docs/slash-commands/)
 
 The tools also run on their own:
 
@@ -113,7 +209,7 @@ Ground rules that kept this skill honest:
 2. **Every bug found on a real board gets a regression test**, and the test must fail on the old code.
 3. **Every move is logged with its reason.** A version that breaks a hard rule is rejected, not "mostly fine".
 4. **Docs describe only what is implemented and measured.**
-5. **Never route, and never mark a lab test PASS, without the owner's approval and a measurement.**
+5. Route when the owner requests a routing task. Mark a lab test PASS after measuring its result.
 
 ## Status
 

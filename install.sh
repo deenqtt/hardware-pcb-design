@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
-# Link this skill into every installed agent's skills folder. Safe to run again.
+# Install a shared skill for Codex and Antigravity, plus a link for Claude Code.
 set -euo pipefail
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NAME="$(basename "$SRC")"
-for dir in "$HOME/.claude/skills" "$HOME/.codex/skills" "$HOME/.gemini/antigravity/skills"; do
-  parent="$(dirname "$dir")"
-  [ -d "$parent" ] || { echo "skip  $dir (agent not installed)"; continue; }
-  mkdir -p "$dir"
-  dst="$dir/$NAME"
-  if [ -L "$dst" ]; then
-    ln -sfn "$SRC" "$dst"; echo "link  $dst -> $SRC"
-  elif [ -e "$dst" ]; then
-    echo "keep  $dst (a real folder is there: move it away first, then run again)"
-  else
-    ln -s "$SRC" "$dst"; echo "link  $dst -> $SRC"
+
+src="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+name=hardware-pcb-design
+
+link_skill() {
+  local dir="$1" dst
+  dst="$dir/$name"
+  if [[ -e "$dst" || -L "$dst" ]]; then
+    printf 'keep  %s\n' "$dst"
+    return
   fi
-done
+  mkdir -p -- "$dir"
+  ln -s -- "$src" "$dst"
+  printf 'link  %s -> %s\n' "$dst" "$src"
+}
+
+link_skill "$HOME/.agents/skills"
+if [[ -d "$HOME/.claude" ]]; then
+  link_skill "$HOME/.claude/skills"
+fi

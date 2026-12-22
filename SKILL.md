@@ -82,7 +82,9 @@ Load ONLY files needed for active phase:
 
 ## Mandatory 7-Phase Hardware Pipeline & Hard Quality Gates
 
-Never skip phases or advance without fresh output (`rc=0`):
+For an existing-board review, run the checks for the requested phase and document any missing upstream evidence. A review-only request may create reports and plots and leaves source files untouched. Run routing only when requested.
+
+For a new design, complete phases in order and use fresh evidence before advancing:
 
 0. **Bootstrap and research:** Record requirements, power tree, interface states, safety basis, fab and assembly process, and mechanical contract before drawing. Set acceptance tests in `verification.md` → **Gate 0:** assumptions and open requirements that affect the design are visible, and lab checks are `PENDING`.
 1. **Schematic:** Compare viable exact MPNs, verify datasheet → symbol pin → footprint pad → expected net, document worst-case margins and part choices. Use readable local wires and hierarchical interfaces → **Gate 1:** reviewed pin map matches the exported netlist, PDF readable, ERC findings resolved and exclusions documented. Apply a reviewed project ruleset.

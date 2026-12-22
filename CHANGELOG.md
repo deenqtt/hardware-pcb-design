@@ -8,6 +8,7 @@
 - Added explicit assembly drawing locations for optional silk reference omissions. Missing sourced function labels now fail the label check.
 - Kept assembly height, tool access, polarity and pin 1 unverified until the relevant evidence is reviewed.
 - Fixed circular outline growth and I²C windows without a valid E24 value.
+- Documented Windows and Ubuntu installs for Codex, Claude Code and Antigravity, with explicit skill invocations and a read-only first test.
 
 ## 2026-12-22
 
