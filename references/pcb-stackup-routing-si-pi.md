@@ -1,7 +1,8 @@
 # PCB Stackup, Placement, Routing & SI/PI Standards
 
-> **Mandatory Calculator Rule:** Run `scripts/pcb_calc.py` (`trace-width`, `via`, `clearance`, `impedance`, `critical-length`) for every quantitative sizing decision. Never hand-wave trace widths, via counts, critical lengths, controlled-Z geometry, or peak-voltage clearances.
-> **Cross-References:** For KiCad 10 presets (`01`–`06`), custom `.kicad_dru` syntax, and the Hybrid KiCad 10 + FreeRouting workflow, see `references/kicad10-presets-and-freerouting.md`.
+> **Calculator:** Run `scripts/pcb_calc.py` (`trace-width`, `via`, `clearance`, `impedance`, `critical-length`) for every quantitative sizing decision. Never hand-wave trace widths, via counts, critical lengths, controlled-Z geometry, or peak-voltage clearances.
+> **Cross-References:** For the project ruleset, `.kicad_dru` syntax and the KiCad + FreeRouting workflow, see `kicad10-rules-and-routing.md`.
+> **Values here are defaults for ordinary FR-4 boards.** The project profile, the fab capability page and the safety analysis take precedence.
 
 **Contents:** [1. Pre-Layout & Mechanical SSoT](#1-pre-layout--mechanical-ssot) | [2. Return Current Physics & 4L Predicate](#2-return-current-physics--observable-4l-predicate) | [3. 2L, 4L & 6L Stackups & Controlled-Z](#3-2l-4l--6l-stackups--controlled-impedance) | [4. Unified vs. Split GND & 4L Keepouts](#4-unified-solid-gnd-vs-split-gnd--4l-keepout-moats) | [5. Placement, SMPS, Crystal, QFN & Sensors](#5-6-tier-placement-smps-crystal-qfn--thermal-isolation) | [6. Trace/Via Sizing, Critical Length & HS Protocols](#6-trace--via-sizing-critical-length--high-speed-protocols) | [7. HV Clearance, Creepage & Air Slots](#7-high-voltage-clearance-creepage--milled-air-slots) | [8. Copper Pour, Trace Hygiene & Routing Order](#8-copper-pour-trace-hygiene-silkscreen--routing-order)
 
@@ -52,11 +53,11 @@ Upgrade from 2-layer to **$\ge 4$-layer** if the board contains **ANY** of:
 2. Keep `B.Cu` jumpers ultra-short ($< 5\text{–}10\text{ mm}$) and never stack them side-by-side into a slot.
 3. Zero `B.Cu` traces beneath crystals, SMPS, or fast clocks; flood unused `F.Cu` with stitched GND (zero floating islands).
 
-### 4-Layer Stackup: Reconciled GSPE Default vs. Hartley Dual-GND Option
+### 4-Layer Stackup: General Default vs. Dual-GND Option
 
-| Dimension | **GSPE DEFAULT 4L: `F.Cu / In1.Cu (GND) / In2.Cu (PWR) / B.Cu`** | **EMC/RF Option: `SIG+PWR / GND / GND / SIG+PWR` (Hartley Dual-GND)** |
+| Dimension | **General default 4L: `F.Cu / In1.Cu (GND) / In2.Cu (PWR) / B.Cu`** | **EMC/RF Option: `SIG+PWR / GND / GND / SIG+PWR` (Hartley Dual-GND)** |
 | :--- | :--- | :--- |
-| **Use When** | Standard GSPE industrial 4L modules (multi-rail distribution, single-sided `F.Cu` SMT, Hybrid FreeRouting on `F.Cu`/`B.Cu`) | Project contract explicitly specifies strict EMC margin (**10–15 dB quieter**), dense two-sided high-speed routing, or pure RF |
+| **Use When** | Most 4L boards (multi-rail distribution, single-sided `F.Cu` SMT, Hybrid FreeRouting on `F.Cu`/`B.Cu`) | Project contract explicitly specifies strict EMC margin (**10–15 dB quieter**), dense two-sided high-speed routing, or pure RF |
 | **L1 (`F.Cu`)** | Single-sided SMT, primary & **all high-speed signals**, local regulator thermal pour (higher priority), aux stitched GND pour (`connect_pads no`) | Signals + localized power pours (ref: L2 GND) |
 | **L2 (`In1.Cu`)** | **Solid unbroken GND plane** directly beneath `F.Cu` (0 or minimal signals; clean 4L keepout moat only for galvanic isolation) | **Solid unbroken GND plane** |
 | **L3 (`In2.Cu`)** | **Solid or split Power plane** per domain (avoid narrow gaps under `B.Cu` fast traces) | **Solid unbroken GND plane** (stitched to L2) |
@@ -70,8 +71,8 @@ Upgrade from 2-layer to **$\ge 4$-layer** if the board contains **ANY** of:
 - **Ultra-EMC (Hartley):** `SIG+PWR / GND / SIG+PWR / GND / SIG+PWR / GND` — every signal layer adjacent to solid GND.
 - **Heavy-Cu & High-Tg (Drives, Inverters, High-Current Modules):** Specify **`2–4 oz` Cu** and **High-Tg FR-4 ($\text{Tg} \ge 170^\circ\text{C}$)** for high-current power stages and elevated-ambient industrial assemblies (enforce fab minimums: $\ge 0.20\text{ mm}$ trace/space on 2 oz Cu).
 
-### JLCPCB Controlled-Impedance Stackups
-Standard 1.6 mm FR-4 ENIG (1 oz outer / 0.5 oz inner Cu, solder mask $\varepsilon_r \approx 3.8$). **Always specify the exact stackup ID on the fab order** — `7628` and `3313` differ by **$2\times$ prepreg thickness**:
+### Controlled-Impedance Stackups (example fab: JLCPCB)
+Use the stackup table of the fab you order from. The rows below show how much the prepreg changes the widths. Standard 1.6 mm FR-4 ENIG (1 oz outer / 0.5 oz inner Cu, solder mask $\varepsilon_r \approx 3.8$). **Always put the exact stackup ID on the fab order**. `7628` and `3313` differ by **$2\times$ prepreg thickness**:
 
 | Stackup ID | Outer Prepreg $H$ | Prepreg $\varepsilon_r$ | 50 $\Omega$ SE ($W$) | 90 $\Omega$ Diff ($W / S$) | 100 $\Omega$ Diff ($W / S$) | Best For |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -93,9 +94,9 @@ Verify custom `W`/`S`/`h`/`er` with `scripts/pcb_calc.py impedance` and lock fin
   3. Zero digital/SMPS traces inside the analog zone on **ANY** layer.
   4. **Split Power Rails, NOT Ground:** Feed `AVDD` through a damped ferrite bead or dedicated quiet LDO at the analog zone boundary.
 
-### Permitted Plane Splits & Mandatory 4-Layer Keepout Moats
+### Permitted Plane Splits & Keepout Moats on All Layers
 Place explicit **4-layer Rule Area Keepouts** (`F.Cu`, `In1.Cu`, `In2.Cu`, `B.Cu`: `tracks`, `vias`, `copperpour` = *not allowed*) for:
-1. **Galvanic Safety Isolation:** Under DC-DC and digital isolators (`2.4–4.0 mm` for 2–2.5 kVDC), AC Mains 240 V (**$\ge 6.4\text{ mm}$** reinforced + milled slot), HV Drives 380–750 V (**$\ge 8.0\text{ mm}$** + milled slot), PoE, and isolated RS-485/CAN — **ZERO signal traces cross the barrier** (bridged ONLY by safety-rated isolators, optocouplers, transformers, or Y-caps).
+1. **Galvanic Safety Isolation:** Under DC-DC and digital isolators (typically `2.4–4.0 mm` for 2–2.5 kVDC parts), AC mains (often $\ge 6.4\text{ mm}$ reinforced), drives of 380–750 V (often $\ge 8.0\text{ mm}$), with a slot where creepage needs it; the safety analysis sets the real width), PoE, and isolated RS-485/CAN — **ZERO signal traces cross the barrier** (bridged ONLY by safety-rated isolators, optocouplers, transformers, or Y-caps).
 2. **Magnetics & RF Keepouts:** Clear all copper/pours/traces beneath RJ45 MagJack transformer cores (`ISO_J1_MAGNETICS`), unshielded inductors (per datasheet), and PCB/chip/module RF antennas (**$\ge 15\text{ mm}$** typical clearance on ALL layers, zero copper/silk/parts).
 3. **$\ge 20$-bit Low-Frequency DC Instrumentation ($\text{nV–}\mu\text{V}$):** Permitted ONLY if spatial partitioning cannot keep heavy DC return currents ($I \cdot R_{\text{plane}}$) away from the ADC; join planes at a **single bridge directly under the ADC** and route **100% of crossing traces over that bridge**.
 
@@ -138,7 +139,7 @@ Place explicit **4-layer Rule Area Keepouts** (`F.Cu`, `In1.Cu`, `In2.Cu`, `B.Cu
 
 ## 6. Trace & Via Sizing, Critical Length & High-Speed Protocols
 
-### GSPE Signal & Power Width Baseline
+### Starting Widths (1 oz)
 | Trace Class | Standard Width | Notes |
 | :--- | :--- | :--- |
 | General digital signals | `>= 0.15 mm` (min `0.135 mm` ONLY in tight LQFP/QFN pin gaps) | Clearance min `0.15 mm` |
@@ -231,7 +232,7 @@ For **230 V AC Mains** (250 V RMS, Pollution Degree 2, OVC II, 2.5 kV impulse, F
 
 ## 8. Copper Pour, Trace Hygiene, Silkscreen & Routing Order
 
-### Copper Pour & Zone Hygiene (GSPE Standard)
+### Copper Pour & Zone Hygiene
 - **Auxiliary Outer Ground Pours (`F.Cu` / `B.Cu`):**
   - `clearance >= 0.35 mm`, `min_thickness >= 0.25 mm`.
   - **`island_removal_mode 0` (*Remove islands: Always*)** — zero floating copper slivers / passive EMI radiators.
@@ -239,7 +240,7 @@ For **230 V AC Mains** (250 V RMS, Pollution Degree 2, OVC II, 2.5 kV impulse, F
 - **Direct Connect vs. Thermal Reliefs:**
   - **Direct solid connect (NO reliefs):** Thermal vias and high-current power/GND plane vias.
   - **Thermal relief spokes (4 spokes, `0.25–0.50 mm`):** THT pads and plane/power-pour connections to small 2-pin passives.
-- **Board Edge Pullback:** **$\ge 0.40\text{ mm}$** standard GSPE DRU (`Track` & `Zone`; $\ge 0.50\text{ mm}$ for V-score panels; $\ge 1.0\text{ mm}$ for HV). Recess `In2.Cu` PWR planes `0.5–1.0 mm` further inward than GND planes.
+- **Board Edge Pullback:** **$\ge 0.40\text{ mm}$** is a safe default for routed edges (`Track` & `Zone`; $\ge 0.50\text{ mm}$ for V-score panels; $\ge 1.0\text{ mm}$ for HV). Recess `In2.Cu` PWR planes `0.5–1.0 mm` further inward than GND planes.
 - **Via Stitching:** Scatter `0.50/0.25 mm` or `0.60/0.30 mm` vias around the board perimeter and open areas tying `F.Cu ↔ In1.Cu ↔ B.Cu` per GND domain (spaced $\le \lambda/20$, respecting all isolation keepouts).
 - **Filled Zone Commit Law:** Always refill zones (`ZONE_FILLER` / `kicad-cli pcb drc --refill-zones --save-board`) and save all zones **filled** before commit or Gerber export.
 
@@ -248,11 +249,11 @@ For **230 V AC Mains** (250 V RMS, Pollution Degree 2, OVC II, 2.5 kV impulse, F
 - **Clean Geometry:** Remove micro-wiggles ($\le 0.15\text{–}0.16\text{ mm}$), dangling track/via stubs, and merge collinear segments.
 - **Silkscreen & Branding:** Show **every** refdes, including dense 0402/0603 (rules and tool: `placement-optimization.md` section 6); keep IC, connector, LED, switch, jumper, and polarity (`+`, Pin-1 dot) clear outside component bodies. Draw company logo on `F.SilkS` as vectors (`gr_poly` + `gr_rect`, line $\ge 0.15\text{ mm}$) with **Product Code + PCB Revision**. Target **`0` silkscreen warnings** (except approved overhang connectors).
 
-### Mandatory Prioritized Routing Order
-1. **Stackup, Locked Mechanics, Unified GND, 4L Keepouts & Net Classes** (`kicad10-presets-and-freerouting.md`).
+### Routing Order
+1. **Stackup, Locked Mechanics, Unified GND, 4L Keepouts & Net Classes** (`kicad10-rules-and-routing.md`).
 2. **Manual + Lock:** SMPS hot loops, `SW` polygon, Kelvin `FB`, upstream TVS/ESD flow-through, AC mains / HV / isolation barriers.
 3. **Manual + Lock:** Sensitive analog front-end, `VREF`, ADC, precision temp sensors (with `1.5 mm` thermal slots), crystals (with guard ring).
 4. **Manual + Lock:** High-speed diff pairs (`90/100/120 Ω`), RF `50 Ω CPWG` + via fence, fast clocks & buses (`SPI >= 10 MHz`, `SDIO`, `QSPI`, `RMII`, `3H–5H` spacing, source series resistors).
 5. **Decoupling, Main Power Pours & Plane Fanout Vias** (`GND`/`PWR` short vias to `In1.Cu`/`In2.Cu`).
-6. **General Digital Signals:** Route manually OR via **Hybrid KiCad 10 + FreeRouting** (`F.Cu`/`B.Cu` only, `In1.Cu`/`In2.Cu` disabled, `+0.02 mm` DSN guard margin, 4L keepouts — see `references/kicad10-presets-and-freerouting.md`).
-7. **Post-Routing Cleanup:** Trace hygiene (`45°`, 0 stubs/acid traps) $\to$ GND stitching vias $\to$ refill & save zones filled $\to$ Hard Gate 3 `kicad-cli pcb drc` (`references/kicad10-presets-and-freerouting.md`).
+6. **General Digital Signals:** Route manually OR via **Hybrid KiCad 10 + FreeRouting** (`F.Cu`/`B.Cu` only, `In1.Cu`/`In2.Cu` disabled, `+0.02 mm` DSN guard margin, 4L keepouts — see `references/kicad10-rules-and-routing.md`).
+7. **Post-Routing Cleanup:** Trace hygiene (`45°`, 0 stubs/acid traps) $\to$ GND stitching vias $\to$ refill & save zones filled $\to$ Hard Gate 3 `kicad-cli pcb drc` (`references/kicad10-rules-and-routing.md`).

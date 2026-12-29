@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The core is now neutral.** Company rules, required parts, presets, enclosure families and workstation paths moved from
+  `SKILL.md` and `references/` to a private team profile, which is not part of this repository. A team profile loads only
+  for projects that match it.
+- Added project profiles: `profiles/README.md`, a blank template and `scripts/project_profile.py` (`find`, `init`, `check`).
+- Added `scripts/detect_tools.py`. Versions and paths are detected instead of assumed.
+- Parts are now chosen by calculation and datasheet instead of a fixed list. EMC levels and safety distances come from the
+  project's standards; the remaining numbers are marked as examples.
+- Added `references/analysis-and-review.md`: transient simulation, one-failed-part, surge per port, flash life and power cuts,
+  testing a model, and answering a review.
+- Renamed `kicad10-presets-and-freerouting.md` to `kicad10-rules-and-routing.md`.
+- **Corrected a wrong rating.** `SQJ461EP` was listed as -100 V. It is a -60 V part.
 - Added a design workflow for requirements, exact part selection, pin map verification, placement checks, and final silkscreen review.
 - Added a KiCad XML netlist checker for reviewed pin/net and MPN assertions.
 - Protected input files from output aliasing. Physical placement modes now require unrouted boards, and label mode detects changes to pad geometry.

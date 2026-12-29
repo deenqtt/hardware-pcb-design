@@ -1,16 +1,16 @@
-# KiCad 10.0.9 Hybrid Toolchain & KiCad MCP Server Playbook (v2.7.0)
+# KiCad CLI, Python and MCP Server Playbook
 
-> **Zero-Hallucination Guarantee:** Every binary path, package version, CLI flag, and MCP tool signature in this reference is verified directly on the local Ubuntu workstation running **KiCad 10.0.9**, **`gspe-python` (Python 3.12.3)**, **Freerouting v2.6.0**, and **KiCAD-MCP-Server v2.7.0** (warmed up against `pcbnew 10.0.9`, 240 registered tool schemas). **NEVER guess or invent MCP tool names** — call `search_tools` or `list_tool_categories` for any tool not listed here.
+> **Check before you trust.** Run `python3 scripts/detect_tools.py` first and use the paths and versions it prints. The commands and tool behaviour below were observed with KiCad 10.0.9, FreeRouting 2.6.0 and KiCAD-MCP-Server 2.7.0. On another version, check `--help`, or `search_tools` for MCP. Never invent a tool name. `<kicad-python>` is an interpreter that imports `pcbnew`. The MCP server is optional: every gate runs with `kicad-cli` and `<kicad-python>` alone.
 
-**Contents:** [1. Verified Local Hybrid Toolchain](#1-verified-local-hybrid-toolchain) | [2. Hybrid Tool Synergy Matrix](#2-hybrid-tool-synergy-matrix) | [3. Broken MCP v2.7.0 Tools (NEVER CALL)](#3-broken-mcp-v270-tools--never-call) | [4. Critical Persistence, Reload & Zone Rules](#4-critical-persistence-reload--zone-rules) | [5. Stage-by-Stage Verified MCP Tool Catalog](#5-stage-by-stage-verified-mcp-tool-catalog) | [6. Quick Do This, Not That](#6-quick-do-this-not-that)
+**Contents:** [1. Toolchain](#1-toolchain) | [2. Hybrid Tool Synergy Matrix](#2-hybrid-tool-synergy-matrix) | [3. MCP Tools That Failed in v2.7.0](#3-mcp-tools-that-failed-in-v270) | [4. Critical Persistence, Reload & Zone Rules](#4-critical-persistence-reload--zone-rules) | [5. Stage-by-Stage Verified MCP Tool Catalog](#5-stage-by-stage-verified-mcp-tool-catalog) | [6. Quick Do This, Not That](#6-quick-do-this-not-that)
 
 ---
 
-## 1. Verified Local Hybrid Toolchain
+## 1. Toolchain
 
-### 1.1 KiCad 10.0.9 & `kicad-cli` (Official Ground Truth & Hard Gates)
+### 1.1 `kicad-cli` (reference for all gates)
 
-Installed binary: `/usr/bin/kicad-cli` (`10.0.9~ubuntu24.04.1`). Always use `kicad-cli` as the **authoritative CLI gate** for ERC, DRC, zone refill, and deterministic manufacturing exports.
+Use `kicad-cli` as the **authoritative CLI gate** for ERC, DRC, zone refill, and deterministic manufacturing exports.
 
 ```bash
 # Run from pcb/rev-a/ (canonical paths match workflow-repo-and-qa.md & manufacturing-dfm-dft-docs.md)
@@ -19,7 +19,7 @@ kicad-cli sch erc --severity-all --exit-code-violations --format json \
   -o out/rev-a-erc.json <project>.kicad_sch
 kicad-cli sch export netlist --format kicadsexpr -o out/rev-a.net <project>.kicad_sch
 kicad-cli sch export pdf -o schematic.pdf <project>.kicad_sch
-# Design BOM.csv MUST retain DNP rows (e.g. R114 0R DNP); use --exclude-dnp ONLY for Fab BOM_JLCPCB_*.csv
+# Design BOM.csv MUST retain DNP rows (e.g. R114 0R DNP); use --exclude-dnp only for the fab BOM
 kicad-cli sch export bom \
   --fields "Reference,Value,Footprint,QUANTITY,DNP,MPN,LCSC,BOM_Note" \
   --labels "Refs,Value,Footprint,Qty,DNP,MPN,LCSC,BOM_Note" \
@@ -54,23 +54,20 @@ kicad-cli pcb render --side bottom --width 1920 --height 1080 --quality high \
   --use-board-stackup-colors -o out/PCB-Back.png <project>.kicad_pcb
 ```
 
-> **Note:** `kicad-cli pcb export` does **not** include Specctra `.dsn`/`.ses`. Use `gspe-python` (`pcbnew.ExportSpecctraDSN` / `pcbnew.ImportSpecctraSES`) or KiCad MCP (`export_dsn` / `import_ses`) for FreeRouting I/O.
+> **Note:** `kicad-cli pcb export` does **not** include Specctra `.dsn`/`.ses`. Use `<kicad-python>` (`pcbnew.ExportSpecctraDSN` / `pcbnew.ImportSpecctraSES`) or KiCad MCP (`export_dsn` / `import_ses`) for FreeRouting I/O.
 
-### 1.2 `gspe-python` (Unified PCB, CAD 3D & Sticker Environment)
+### 1.2 Python packages by task
 
-Wrapper: `~/.local/bin/gspe-python` $\to$ `~/.venvs/gspe-pcb/bin/python` (**Python 3.12.3**).
+| Task | Packages |
+| :--- | :--- |
+| Board access, DSN/SES, zone fill, layout scripts | `pcbnew` (ships with KiCad), `numpy`, `shapely`, `scipy` |
+| Schematic files | `sexpdata`, `kiutils` or `kicad-skip` |
+| Enclosure | `build123d` or `cadquery`, plus `trimesh` and `shapely`. Use the one that is installed or that the project already uses |
+| Sticker, drawings, PDF checks | `ezdxf`, `matplotlib`, `Pillow`, `reportlab`, `cairosvg`, `pymupdf` |
 
-| Domain | Verified Installed Packages | Notes & Mandatory Usage |
-| :--- | :--- | :--- |
-| **KiCad 10 PCB API** | `pcbnew` (`10.0.9`) | Supports `ExportSpecctraDSN`, `ImportSpecctraSES`, `ZONE_FILLER`, footprint/track/lock scripting, BOM/CPL/orientation audit. |
-| **Schematic S-Expr** | `sexpdata` (`1.0.2`), `kiutils`, `kicad-skip` (`import skip`) | Deterministic **Real-Wired** KiCad 10 schematic builders & structural audits (`wires/labels`, junctions, net checks). |
-| **3D Parametric CAD** | `build123d` (`0.15.0`, OpenCASCADE `nanocct`), `trimesh` (`5.2.5`), `shapely` (`2.2.0`) | Mandatory for `case.py` (`STEP`, `STL`, `checks.json`, watertight & `0.0 mm³` interference matrix). **`cadquery`, direct `OCP`, and `kipy` are NOT installed — always use `build123d`.** |
-| **Sticker 1:1 & Docs** | `ezdxf` (`1.4.5`), `PIL` (`13.0.0`), `matplotlib` (`3.11.2`), `cairosvg` (`2.9.1`), `reportlab` (`5.1.3`), `svgwrite` (`1.4.3`), `pymupdf` (`2.3` / MuPDF `1.28.7`) | Use `import pymupdf` (not deprecated `fitz`). Generates 1:1 vector PDF/DXF + `≥200 DPI` PNG stickers, multiviews, and inspection previews. |
-| **Scientific / Math** | `numpy` (`2.5.5`), `scipy` (`1.18.1`) | General engineering math & geometry projection. |
+`pcbnew` is not on PyPI. Use the Python that ships with KiCad, or a virtual environment made with `--system-site-packages` from the system Python that already sees `pcbnew`. Ask before you install packages.
 
-### 1.3 Freerouting (`v2.6.0`)
-
-Wrapper: `~/.local/bin/freerouting` $\to$ `java -Xmx4g -jar ~/.kicad-mcp/freerouting.jar` (**v2.6.0**, build `2026-11-25`, OpenJDK `25.0.5.1`).
+### 1.3 FreeRouting (checked on 2.6.0)
 
 - **Verified CLI Flags:**
   - `--gui.enabled=false` — full headless CLI execution (**both `-de` and `-do` are required** in headless CLI mode)
@@ -85,12 +82,12 @@ Wrapper: `~/.local/bin/freerouting` $\to$ `java -Xmx4g -jar ~/.kicad-mcp/freerou
 - **Verified v2.6.0 CLI Traps:**
   - **NEVER run `freerouting --version`** — it is an unrecognized argument and causes Freerouting to load `tutorial_board.dsn` interactively and hang. Use `freerouting -h` to check version/flags.
   - **`-inc` is absent from v2.6.0 `-h` and DEPRECATED** in favor of **`--router.autorouter.ignore_net_classes`** (e.g. `--router.autorouter.ignore_net_classes PLANE_GND,PLANE_PWR`).
-  - Always invoke FreeRouting **only after** manual pre-routing and `(locked yes)` on all critical nets (see `references/kicad10-presets-and-freerouting.md`).
+  - Always invoke FreeRouting **only after** manual pre-routing and `(locked yes)` on all critical nets (see `references/kicad10-rules-and-routing.md`).
 
-### 1.4 Auxiliary Local Tools & `scripts/pcb_calc.py`
+### 1.4 Auxiliary Tools & `scripts/pcb_calc.py`
 
-- **Verified Auxiliary Binaries:** `gerbv` (`/usr/bin/gerbv`, Gerber visual/layer verification), `arm-none-eabi-gcc` (`13.2.1` at `~/.local/bin/arm-none-eabi-gcc`), `gcc` (`13.3.0`).
-- **Deterministic Engineering Calculator:** `gspe-python <skill-dir>/scripts/pcb_calc.py <subcmd> --help` (pure Python stdlib, verified 100% pass under both `gspe-python` and `python3`). Run `--help` on any subcommand for exact flags:
+- **Optional:** `gerbv` or KiCad GerbView for Gerber review, `ngspice` for [transient simulation](analysis-and-review.md).
+- **Deterministic Engineering Calculator:** `python3 <skill-dir>/scripts/pcb_calc.py <subcmd> --help` (standard library only). Run `--help` on any subcommand for exact flags:
 
 | Subcommand | Engineering Calculation Covered |
 | :--- | :--- |
@@ -111,23 +108,23 @@ Choose the exact tool per task — never duplicate work or fight tool limitation
 
 | Task / Phase | Primary Tool | Secondary / Companion | Why |
 | :--- | :--- | :--- | :--- |
-| Quantitative sizing (trace, via, XTAL, I2C, HV, buck, Z0) | `gspe-python scripts/pcb_calc.py` | — | Deterministic stdlib math, zero mental-math errors. |
-| Part search, JLCPCB Basic/LCSC lookup, symbol/footprint discovery | **KiCad MCP v2.7.0** | Local KiCad 10 libs | Direct indexed queries across local libs, PartReel, JLCPCB DB, Digi-Key. |
-| Multi-sheet KiCad 10 schematic build | **`gspe-python`** (`sexpdata`/`kiutils`) | **KiCad MCP** (`batch_list_symbol_pins`, `lint_offgrid`, `get_schematic_view`) | Check grid alignment, trace local circuit paths, then verify the exported netlist against the reviewed pin map. |
-| Official ERC & Netlist Parity (Gate 1) | **`kicad-cli 10.0.9`** (`sch erc`, `sch export netlist`) | **KiCad MCP** (`find_orphaned_wires`, `list_floating_labels`) | `kicad-cli` is the authoritative zero-violation signoff gate. |
-| Interactive placement, courtyard/clearance checks, snapshots | **KiCad MCP v2.7.0** | **`gspe-python`** (`pcbnew`) for exact datum locking | MCP excels at `snapshot_project`, `check_courtyard_overlaps`, `get_ratsnest`, `get_board_2d_view`. |
-| Pre-route & lock critical nets, Specctra DSN/SES, post-route cleanup | **`gspe-python`** (`pcbnew 10.0.9`) + **`freerouting v2.6.0`** | **KiCad MCP** (`route_pad_to_pad`, `add_rule_area`) | `pcbnew` enforces `(locked yes)` and DSN/SES deterministically; `freerouting` routes remaining digital nets cleanly. |
-| Official Zone Refill & DRC Signoff (Gate 3) | **`kicad-cli 10.0.9`** (`pcb drc --refill-zones --save-board`) | **KiCad MCP** (`refill_zones`, `query_zones`, `get_drc_violations`) | `kicad-cli` guarantees atomic refill + parity + all-track-error exit code `0`. |
-| 3D Enclosure CAD (`case.py`) & 1:1 Sticker (`sticker.py`) (Gate 4) | **`gspe-python`** (`build123d`, `trimesh`, `ezdxf`, `PIL`, `matplotlib`) | — | OpenCASCADE B-Rep validation (`100%`) and `0.0 mm³` interference matrix. |
-| Manufacturing Pack, BOM/CPL/Orientation Audit & Renders (Gate 5) | **`kicad-cli 10.0.9`** + **`gspe-python`** + `gerbv` | **KiCad MCP** (`export_sch_bom`, `export_pos`, `export_gerbers`) | Synchronizes `out/gerber/`, ZIP, and `manufacturing/rev-x/` atomically with `Qty FIT == CPL rows`. |
+| Quantitative sizing (trace, via, XTAL, I2C, HV, buck, Z0) | `<kicad-python> scripts/pcb_calc.py` | — | Deterministic stdlib math, zero mental-math errors. |
+| Part search, JLCPCB Basic/LCSC lookup, symbol/footprint discovery | **KiCad MCP** | Local KiCad 10 libs | Indexed queries across local libraries and supplier databases. |
+| Multi-sheet KiCad 10 schematic build | **`<kicad-python>`** (`sexpdata`/`kiutils`) | **KiCad MCP** (`batch_list_symbol_pins`, `lint_offgrid`, `get_schematic_view`) | Check grid alignment, trace local circuit paths, then verify the exported netlist against the reviewed pin map. |
+| Official ERC & Netlist Parity (Gate 1) | **`kicad-cli`** (`sch erc`, `sch export netlist`) | **KiCad MCP** (`find_orphaned_wires`, `list_floating_labels`) | `kicad-cli` is the authoritative zero-violation signoff gate. |
+| Interactive placement, courtyard/clearance checks, snapshots | **KiCad MCP** | **`<kicad-python>`** (`pcbnew`) for exact datum locking | MCP excels at `snapshot_project`, `check_courtyard_overlaps`, `get_ratsnest`, `get_board_2d_view`. |
+| Pre-route & lock critical nets, Specctra DSN/SES, post-route cleanup | **`<kicad-python>`** (`pcbnew`) + **`freerouting`** | **KiCad MCP** (`route_pad_to_pad`, `add_rule_area`) | `pcbnew` enforces `(locked yes)` and DSN/SES deterministically; `freerouting` routes remaining digital nets cleanly. |
+| Official Zone Refill & DRC Signoff (Gate 3) | **`kicad-cli`** (`pcb drc --refill-zones --save-board`) | **KiCad MCP** (`refill_zones`, `query_zones`, `get_drc_violations`) | `kicad-cli` guarantees atomic refill + parity + all-track-error exit code `0`. |
+| 3D Enclosure CAD (`case.py`) & 1:1 Sticker (`sticker.py`) (Gate 4) | **`<kicad-python>`** (`build123d`, `trimesh`, `ezdxf`, `PIL`, `matplotlib`) | — | OpenCASCADE B-Rep validation (`100%`) and `0.0 mm³` interference matrix. |
+| Manufacturing Pack, BOM/CPL/Orientation Audit & Renders (Gate 5) | **`kicad-cli`** + **`<kicad-python>`** + `gerbv` | **KiCad MCP** (`export_sch_bom`, `export_pos`, `export_gerbers`) | Synchronizes `out/gerber/`, ZIP, and `manufacturing/rev-x/` atomically with `Qty FIT == CPL rows`. |
 
-> **Cross-Tool Coexistence Rule:** If a board is open in KiCad MCP and you run an external `gspe-python` (`pcbnew`), `kicad-cli --save-board`, or `freerouting` SES import on `.kicad_pcb`, **ALWAYS call `save_board` BEFORE the external script and `reload_board` IMMEDIATELY AFTER** (or call `close_project` beforehand).
+> **Cross-Tool Coexistence Rule:** If a board is open in KiCad MCP and you run an external `<kicad-python>` (`pcbnew`), `kicad-cli --save-board`, or `freerouting` SES import on `.kicad_pcb`, **ALWAYS call `save_board` BEFORE the external script and `reload_board` IMMEDIATELY AFTER** (or call `close_project` beforehand).
 
 ---
 
-## 3. Broken MCP v2.7.0 Tools — NEVER CALL
+## 3. MCP Tools That Failed in v2.7.0
 
-Verified directly against `~/Documents/KiCAD-MCP-Server/python/kicad_interface.py` (v2.7.0). These **7 registered MCP tools fail in live execution**:
+These 7 registered tools failed when called on version 2.7.0. Use the replacement. On a newer version, test the tool on a scratch project first:
 
 | Broken / Unrouted Tool | Live Bug (v2.7.0) | Verified Working Replacement |
 | :--- | :--- | :--- |
@@ -150,7 +147,7 @@ Also note **`add_layer`**: manages copper layers ONLY (`type: "copper"` or `"sig
    These MCP tools mutate `self.board` in memory **WITHOUT auto-saving to disk**:
    `set_board_size`, `set_design_rules`, `create_netclass`, `assign_net_to_class`, `align_components`, `duplicate_component`, `edit_component`, `place_component_array`, `suggest_placement` (when `apply=true`), `add_gnd_stitching_vias`, `copy_routing_pattern`, `modify_trace`.
    Meanwhile `run_drc`, `get_drc_violations`, `get_board_2d_view`, `export_gerbers`, `export_drill`, `export_pos`, `export_3d_cli`, `export_ipc2581`, `export_odb`, and `export_ipcd356` all read the **SAVED `.kicad_pcb` on disk** via `kicad-cli`.
-   **Rule:** ALWAYS call **`save_board`** before `run_drc`, `get_board_2d_view`, any `export_*`, or any external `gspe-python`/`kicad-cli` command.
+   **Rule:** ALWAYS call **`save_board`** before `run_drc`, `get_board_2d_view`, any `export_*`, or any external `<kicad-python>`/`kicad-cli` command.
 3. **4 File-Based Board Tools Bypass Memory (MUST wrap with `reload_board`!):**
    `hierarchical_place`, `add_rule_area`, `set_board_origin`, and `sync_board_from_netlist` edit `.kicad_pcb` directly on disk without refreshing in-memory SWIG state.
    **Rule:** ALWAYS execute **`save_board` $\to$ `<file-based tool>` $\to$ `reload_board`**.
@@ -158,7 +155,7 @@ Also note **`add_layer`**: manages copper layers ONLY (`type: "copper"` or `"sig
    `add_copper_pour` leaves zones unfilled, and MCP `run_drc` does not pass `--refill-zones`.
    **Rule:** ALWAYS execute **`save_board` $\to$ `refill_zones` $\to$ `query_zones` (verify filled) $\to$ `save_board`** BEFORE `run_drc` or `export_gerbers` — or run official Gate 3 via **`kicad-cli pcb drc --refill-zones --save-board ...`** followed by `reload_board`.
 5. **Two Schematic Parsers (`kicad-cli` = Truth, `kicad-skip` = Editor):**
-   `run_erc`, `generate_netlist`, `export_netlist`, and `get_schematic_view` use `kicad-cli 10.0.9` (ground truth). If `kicad-skip` fails with `flatSymbols` on SnapEDA/SamacSys symbols, run **`repair_flat_symbols(path, dryRun=false)`**.
+   `run_erc`, `generate_netlist`, `export_netlist`, and `get_schematic_view` use `kicad-cli` (ground truth). If `kicad-skip` fails with `flatSymbols` on SnapEDA/SamacSys symbols, run **`repair_flat_symbols(path, dryRun=false)`**.
 6. **Coordinate Systems, Grids & Mandatory `unit: "mm"`:**
    - Symbol libraries (`batch_list_symbol_pins`, `create_symbol`): **Y-up**, pre-rotation.
    - Schematics (`get_schematic_pin_locations`) & PCBs: **Y-down**, mm. (CAD 3D is **Y-up** centered at board datum: `CAD_X = kx - BOARD_CENTER_X`, `CAD_Y = BOARD_CENTER_Y - ky`.)
@@ -166,14 +163,14 @@ Also note **`add_layer`**: manages copper layers ONLY (`type: "copper"` or `"sig
    - **Always pass `unit: "mm"`** on `set_board_size` and position/params of `add_board_outline`, `add_board_text`, `add_mounting_hole`, `place_component`, `move_component`, `place_component_array`.
 7. **Production BOM & CPL Traps:**
    - `export_bom` reads PCB footprints ONLY (drops `MPN`, `LCSC`, `Manufacturer`, `DNP`). **ALWAYS use `export_sch_bom(excludeDnp=true)`** or `kicad-cli sch export bom`.
-   - Use **`export_pos`** (NOT broken `export_position_file`). For GSPE PCBA where fab assembles THT parts alongside SMT, **do NOT set `smdOnly=true`** — omit it (or post-process via `gspe-python`) so **`Total Qty FIT == CPL row count`** holds strictly (excluding mounting holes `H1..Hn`, fiducials, net-ties, and DNP).
+   - Use **`export_pos`** (NOT broken `export_position_file`). When the assembler fits THT parts alongside SMT, **do NOT set `smdOnly=true`** — omit it (or post-process via `<kicad-python>`) so **`Total Qty FIT == CPL row count`** holds strictly (excluding mounting holes `H1..Hn`, fiducials, net-ties, and DNP).
 8. **Deleting Wired Schematic Parts:** Always pass `deleteAttachedLabels: true` to `delete_schematic_component` to prevent orphaned `label_dangling` ERC errors.
 
 ---
 
 ## 5. Stage-by-Stage Verified MCP Tool Catalog
 
-*Notation: `param*` = required. Every tool below exists verbatim in `~/.gemini/antigravity-cli/mcp/kicad/*.json` (v2.7.0).*
+*Notation: `param*` = required. Names are from version 2.7.0.*
 
 ### Stage 0: Session, State & Safety Checkpoints
 - `get_backend_state` — inspect active backend (`swig`/`ipc`), loaded paths, dirty state.
@@ -185,17 +182,17 @@ Also note **`add_layer`**: manages copper layers ONLY (`type: "copper"` or `"sig
 - `get_project_info` / `list_tool_categories` / `get_category_tools(category*)` / `search_tools(query*)`.
 
 ### Stage 1: Sourcing, Libraries & Custom Parts
-Order: local KiCad 10 / `${KIPRJMOD}` libs $\to$ PartReel registry $\to$ JLCPCB `Basic` parts $\to$ Digi-Key stock $\to$ custom symbol/footprint last.
+Order: local KiCad 10 / `${KIPRJMOD}` libs $\to$ PartReel registry $\to$ the project's supplier (JLCPCB/LCSC or Digi-Key tools below) $\to$ custom symbol/footprint last.
 - Local libs: `search_symbols(query*, library, limit)`, `list_symbol_libraries`, `list_library_symbols(library*)`, `get_symbol_info`, `search_footprints(search_term*, library, limit)`, `list_libraries`, `list_library_footprints`, `get_footprint_info`.
 - PartReel registry: `search_parts_registry(query*, category, limit)` $\to$ `get_registry_part(id*)` $\to$ `download_registry_part(id*, format*, dest_dir*)`.
-- JLCPCB / LCSC: `download_jlcpcb_database`, `get_jlcpcb_database_stats`, `search_jlcpcb_parts(query, package, library_type, in_stock)` (**prefer `library_type="Basic"`**), `get_jlcpcb_part(lcsc_number*)`, `suggest_jlcpcb_alternatives(lcsc_number*)`, `enrich_datasheets(schematic_path*)`, `get_datasheet_url(lcsc*)`.
+- JLCPCB / LCSC: `download_jlcpcb_database`, `get_jlcpcb_database_stats`, `search_jlcpcb_parts(query, package, library_type, in_stock)` (`library_type="Basic"` avoids the Extended setup fee), `get_jlcpcb_part(lcsc_number*)`, `suggest_jlcpcb_alternatives(lcsc_number*)`, `enrich_datasheets(schematic_path*)`, `get_datasheet_url(lcsc*)`.
 - Digi-Key: `digikey_test_connection`, `digikey_search_parts(keywords*)`, `digikey_check_library_availability(libraryPath*)`.
 - Custom / repair: `create_symbol`, `validate_symbol_library(libraryPath*, runKicadCli)`, `register_symbol_library`, `create_footprint`, `register_footprint_library`, `add_footprint_3d_model`, `repair_flat_symbols(path*, dryRun)`, `set_symbol_pin_type`, `find_duplicate_symbols`.
 
 ### Stage 2: Schematic Creation, Wiring & Verification
 1. Create: `create_project(name*, path*)`, `create_schematic(name*, path)`, `add_hierarchical_sheet` / `create_hierarchical_subsheet`, `add_schematic_hierarchical_label`, `add_sheet_pin`.
 2. Inspect pins BEFORE wiring: `list_symbol_pins(symbol*)` / `batch_list_symbol_pins(symbols*)`.
-3. Place & wire (prefer pin-snapped calls or `gspe-python` real-wired builder — never guess XY):
+3. Place & wire (prefer pin-snapped calls or `<kicad-python>` real-wired builder — never guess XY):
    - Batch: `batch_add_and_connect(schematicPath*, components*, labelType)` or `batch_add_components` + `batch_connect`.
    - Manual: `add_schematic_component` $\to$ `get_schematic_pin_locations(schematicPath*, reference*)` $\to$ `add_schematic_wire` / `add_schematic_net_label(schematicPath*, netName*, componentRef, pinNumber)` / `connect_to_net` / `connect_passthrough`.
    - Properties & unused pins: `edit_schematic_component` / `batch_edit_schematic_components` (`MPN`, `LCSC`, `Footprint`, `BOM_Note`), `add_no_connect` / `batch_add_no_connects`, place `power:PWR_FLAG` on external/post-passive rails.
@@ -221,7 +218,7 @@ Order: local KiCad 10 / `${KIPRJMOD}` libs $\to$ PartReel registry $\to$ JLCPCB 
 ### Stage 5: Routing, Stitching, Copper Pours & FreeRouting
 - Keepouts: `save_board` $\to$ `add_rule_area(boardPath*, name*, layers*, points*, ...)` $\to$ `reload_board`; `list_rule_areas`.
 - Manual critical pre-routing (FIRST, then lock): **`route_pad_to_pad`** (auto-via on layer flip), `route_trace`, `route_arc_trace`, `add_via`, `copy_routing_pattern` (+ `save_board`), `query_traces`, `modify_trace` (+ `save_board`), `delete_trace`.
-- Constrained FreeRouting (remaining digital nets ONLY): `snapshot_project` $\to$ `save_board` $\to$ `check_freerouting` + `autoroute(attempts=5, targetNets=[...], timeout=300)` OR deterministic headless CLI via `gspe-python` (`pcbnew.ExportSpecctraDSN` $\to$ `freerouting --gui.enabled=false -de <in.dsn> -do <out.ses> -mp 100 -mt 4 -is sequential --router.autorouter.ignore_net_classes PLANE_GND,PLANE_PWR` $\to$ `pcbnew.ImportSpecctraSES`) $\to$ `reload_board`.
+- Constrained FreeRouting (remaining digital nets ONLY): `snapshot_project` $\to$ `save_board` $\to$ `check_freerouting` + `autoroute(attempts=5, targetNets=[...], timeout=300)` OR deterministic headless CLI via `<kicad-python>` (`pcbnew.ExportSpecctraDSN` $\to$ `freerouting --gui.enabled=false -de <in.dsn> -do <out.ses> -mp 100 -mt 4 -is sequential --router.autorouter.ignore_net_classes PLANE_GND,PLANE_PWR` $\to$ `pcbnew.ImportSpecctraSES`) $\to$ `reload_board`.
 - Planes & Stitching: **`add_copper_pour(layer*, net*, clearance, outline)`** $\to$ `add_gnd_stitching_vias(dryRun=true)` $\to$ `dryRun=false` $\to$ **`save_board`** $\to$ **`refill_zones`** $\to$ **`query_zones`**.
 
 ### Stage 6: Verification, DRC & Visual QA (Gate 3)
@@ -250,7 +247,7 @@ Order: local KiCad 10 / `${KIPRJMOD}` libs $\to$ PartReel registry $\to$ JLCPCB 
 | Call `add_zone`, `export_position_file`, `export_vrml`, `route_differential_pair`, `add_component_annotation`, `group_components`, or `replace_component` | Use verified replacements in Section 3 (`add_copper_pour`, `export_pos`, `export_3d_cli`, `create_netclass` + `route_trace`, etc.) |
 | Pass `--refill-all-zones` to KiCad 10 `kicad-cli pcb drc` | Pass **`--refill-zones --save-board --all-track-errors --schematic-parity --severity-all --exit-code-violations`** |
 | Run `freerouting --version` or deprecated `-inc` in v2.6.0 | Run `freerouting -h` to check version/flags; invoke headless with `freerouting --gui.enabled=false -de <in.dsn> -do <out.ses> -mp <passes> -mt <threads> --router.autorouter.ignore_net_classes PLANE_GND,PLANE_PWR` |
-| Import `cadquery`, `OCP`, or deprecated `fitz` in `gspe-python` | Use **`build123d`** (OpenCASCADE `nanocct`) for CAD 3D and **`import pymupdf`** for PDF rendering |
-| Call `export_bom` for JLCPCB/PCBA production | Call **`export_sch_bom(excludeDnp=true)`** or `kicad-cli sch export bom` |
+| Assume a Python package is installed, or import deprecated `fitz` | Check with `detect_tools.py`; use `import pymupdf` for PDF rendering |
+| Call `export_bom` for assembly production | Call **`export_sch_bom(excludeDnp=true)`** or `kicad-cli sch export bom` |
 | Run `run_drc` or `export_gerbers` with unsaved memory edits or unfilled zones | **`save_board`** $\to$ **`refill_zones`** $\to$ **`query_zones`** $\to$ **`save_board`** $\to$ **`kicad-cli pcb drc --refill-zones --save-board`** |
-| Continue SWIG edits after file-based MCP tools or external `gspe-python` / FreeRouting writes | **`save_board`** $\to$ `<file-based tool / external script>` $\to$ **`reload_board`** |
+| Continue SWIG edits after file-based MCP tools or external `<kicad-python>` / FreeRouting writes | **`save_board`** $\to$ `<file-based tool / external script>` $\to$ **`reload_board`** |

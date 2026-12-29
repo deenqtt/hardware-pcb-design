@@ -5,3 +5,7 @@ __pycache__/
 fp-info-cache
 /out/
 /tmp/
+
+# Team profiles stay private; only the template is shared
+profiles/*/
+!profiles/_template/

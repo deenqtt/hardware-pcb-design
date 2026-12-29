@@ -1,14 +1,14 @@
 # Manufacturing Release, DFM/DFT & Documentation Standard
 
-> Load during **Phase 5–7** (PCBA manufacturing freeze, Gerber/BOM/CPL generation, DFM/DFT audit, documentation signoff, and physical bring-up). Pair with `kicad-mcp-and-toolchain.md` for exact CLI/MCP invocations and `kicad10-presets-and-freerouting.md` for preset DRU details.
+> Load during **Phase 5–7** (PCBA manufacturing freeze, Gerber/BOM/CPL generation, DFM/DFT audit, documentation signoff, and physical bring-up). Pair with `kicad-mcp-and-toolchain.md` for exact CLI/MCP invocations and `kicad10-rules-and-routing.md` for DRU details. `<FAB>` in file names is the assembler of the project.
 
-**Contents:** [1. Mandatory Documentation Catalog](#1-mandatory-documentation-catalog) | [2. PCBA Package & Atomic Sync](#2-pcba-manufacturing-package--atomic-sync) | [3. Exact CSV/JSON Schemas & 1:1 Law](#3-exact-csvjson-schemas--11-bom-cpl-law) | [4. Fab Capability Matrix & Preset Harmonization](#4-fab-capability-matrix--gspe-preset-harmonization) | [5. Assembly DFM & DFT](#5-assembly-dfm-reflow-yield--dft) | [6. Gerber/Drill/IPC Export & Phase 7 Bring-Up](#6-export-pipeline-visual-signoff--phase-7-bring-up)
+**Contents:** [1. Documentation Catalog](#1-documentation-catalog) | [2. PCBA Package & Atomic Sync](#2-pcba-manufacturing-package--atomic-sync) | [3. Exact CSV/JSON Schemas & 1:1 Law](#3-exact-csvjson-schemas--11-bom-cpl-law) | [4. Fab Capability](#4-fab-capability) | [5. Assembly DFM & DFT](#5-assembly-dfm-reflow-yield--dft) | [6. Gerber/Drill/IPC Export & Phase 7 Bring-Up](#6-export-pipeline-visual-signoff--phase-7-bring-up)
 
 ---
 
-## 1. Mandatory Documentation Catalog
+## 1. Documentation Catalog
 
-Every product workspace (`<product>/`) and self-contained revision (`pcb/rev-<x>/`) must maintain machine-auditable and human-readable artifacts:
+Use the project's own layout when it has one. For a small board, the requirements, BOM, fab package and test notes are enough. A full product workspace (`<product>/`) with revisions (`pcb/rev-<x>/`) keeps machine-auditable and human-readable artifacts:
 
 | Layer | Canonical Path / File | Format | Purpose & Rules |
 |---|---|---|---|
@@ -23,14 +23,14 @@ Every product workspace (`<product>/`) and self-contained revision (`pcb/rev-<x>
 | **Bring-Up Checklist** | `pcb/rev-<x>/PRE-LAYOUT-AND-BRINGUP-CHECKLIST.md` | MD | ERC audit summary, locked critical BOM notes, layout priorities, Phase 7 power-on bring-up procedure |
 | **Design BOM** | `pcb/rev-<x>/BOM.csv` | CSV | Locks footprint, MPN/LCSC, dielectric (C0G/X7R), voltage/temp ratings, `FIT`/`DNP`, and `BOM_Note` |
 | **Machine QA Evidence** | `rev-<x>-erc.json`, `rev-<x>-drc.json`, `rev-<x>-drc-console.txt`, `verification.txt`, `manufacturing/cad/checks.json` | JSON, TXT | Raw CLI / OpenCASCADE output — never prose claims alone |
-| **PCBA Fab Package** | `manufacturing/rev-<x>/BOM_JLCPCB_*.csv`, `CPL_JLCPCB_*.csv`, `SMT_Orientation_Audit_*.csv`, `Gerber_*.zip` | CSV, ZIP | Procurement, Pick-and-Place, Pin-1 rotation audit, Gerber + Excellon drill |
+| **PCBA Fab Package** | `manufacturing/rev-<x>/BOM_<FAB>_*.csv`, `CPL_<FAB>_*.csv`, `SMT_Orientation_Audit_*.csv`, `Gerber_*.zip` | CSV, ZIP | Procurement, Pick-and-Place, Pin-1 rotation audit, Gerber + Excellon drill |
 | **Inspection Visuals** | `schematic.pdf`, `PCB-top.pdf`, `Assembly.pdf`, `PCB-Front.png`, `PCB-Back.png`, `Multiview.png`, `Exploded.png`, `Assembly_Orientation_Preview_*.png`, `Gerber_Layers_Preview_*.png` | PDF, PNG | Fast visual engineering review without opening KiCad/CAD |
 | **CAD 3D & Label** | `*.step`, `Base.stl`, `Lid.stl`, `*_Sticker_Artwork.png/.pdf` | STEP, STL, PNG, PDF | Enclosure fabrication & 1:1 label print (omit PCB `Rev` on cross-revision enclosures/stickers) |
 
 ### Documentation Honesty & Anti-Stale Rules
 1. **Top Status Bar Mandatory:** Paragraph 1 of every `README.md` must declare exact state (e.g., `**STATUS: READY FOR PCB & ENCLOSURE PROTOTYPE (Final MPN, bring-up, thermal, Hi-Pot, and EMC remain PENDING).**`).
 2. **Zero Stale Counts:** Never copy component counts, via counts, violation counts, or dimensions from older revisions. Re-read the latest `erc.json`, `drc.json`, `BOM.csv`, `CPL.csv`, and `checks.json` before updating `README.md` or `CHANGELOG.md`.
-3. **Strict QA Honesty:** Passing `0` ERC, `0` DRC, `2.4/6.4/8.0 mm` DRU rules, and `100%` B-Rep `0.0 mm³` interference proves **CAD prototype readiness only** — never physical/lab/certification pass. All lab items stay **`PENDING`** until physical measurements are attached.
+3. **Strict QA Honesty:** Passing `0` ERC, `0` DRC the isolation DRU rules, and `100%` B-Rep `0.0 mm³` interference proves **CAD prototype readiness only** — never physical/lab/certification pass. All lab items stay **`PENDING`** until physical measurements are attached.
 
 ---
 
@@ -43,8 +43,8 @@ Maintain strict separation between canonical source (`pcb/rev-<x>/*.kicad_*`), r
    - `pcb/rev-<x>/out/gerber/*` and `pcb/rev-<x>/out/<PROJECT>-Gerber-REVIEW.zip`
    - `pcb/rev-<x>/out/PCB-Front.png`, `PCB-Back.png`, `PCB-top.pdf`, `Assembly.pdf`
    - `pcb/rev-<x>/rev-<x>-drc.json` and `rev-<x>-drc-console.txt`
-   - `manufacturing/rev-<x>/Gerber_*.zip`, `BOM_JLCPCB_*.csv`, `CPL_JLCPCB_*.csv`, `SMT_Orientation_Audit_*.csv`, `Assembly_Orientation_Preview_*.png`, `Gerber_Layers_Preview_*.png`
-3. **Stackup & Fab Notes (`manufacturing/rev-<x>/README.md`):** Explicitly record target fab, layer count, board thickness, copper weight (`1 oz` / `2 oz`), exact impedance stackup ID (`JLC04161H-7628` or `JLC04161H-3313`), finish (`ENIG` / `HASL`), solder mask color, internal milled slots (`2.0 mm` AC / `3.0 mm` HV), and 3D DFM viewer verification checklist.
+   - `manufacturing/rev-<x>/Gerber_*.zip`, `BOM_<FAB>_*.csv`, `CPL_<FAB>_*.csv`, `SMT_Orientation_Audit_*.csv`, `Assembly_Orientation_Preview_*.png`, `Gerber_Layers_Preview_*.png`
+3. **Stackup & Fab Notes (`manufacturing/rev-<x>/README.md`):** Explicitly record target fab, layer count, board thickness, copper weight (`1 oz` / `2 oz`), exact impedance stackup ID of the fab, finish (`ENIG` / `HASL`), solder mask color, internal milled slots, and 3D DFM viewer verification checklist.
 4. **Clean Git Tree:** Never commit transient or scratch artifacts (`*.dsn`, `*.ses`, `*.rules`, `freerouting.log`, `*.bak`, `*-backups/`, `*.lck`, `fp-info-cache`, `*.kicad_prl`, `tmp-*`, `rebuild-*`).
 
 ---
@@ -60,15 +60,15 @@ Locked at Phase 1 (schematic signoff) to preserve engineering constraints (inclu
 "R114","0R","R_0402_1005Metric","1","DNP","Leave DNP during initial SWD firmware bring-up"
 ```
 
-### B. Fab PCBA BOM (`manufacturing/rev-<x>/BOM_JLCPCB_*.csv`)
-Upload-ready 4-column JLCPCB format (prefer JLCPCB Basic parts `$0` fee over Extended `$3` fee; verify stock `>1k`–`>10k`):
+### B. Fab PCBA BOM (`manufacturing/rev-<x>/BOM_<FAB>_*.csv`)
+Use the column names of the chosen assembler. Example for JLCPCB:
 ```csv
 Comment,Designator,Footprint,LCSC Part #
 100nF,"C12, C18, C22",C_0603_1608Metric,C14663
 ```
 
-### C. Pick-and-Place CPL (`manufacturing/rev-<x>/CPL_JLCPCB_*.csv`)
-Bottom-left board origin (JLCPCB convention), units in `mm`, `Top`/`Bottom` layer names, rotation corrected for JLCPCB tape-and-reel Pin-1:
+### C. Pick-and-Place CPL (`manufacturing/rev-<x>/CPL_<FAB>_*.csv`)
+Origin, units, layer names and rotation convention come from the assembler. Example for JLCPCB (bottom-left origin, `mm`, `Top`/`Bottom`, rotation corrected for the reel):
 ```csv
 Designator,Mid X,Mid Y,Layer,Rotation
 C1,74.000mm,49.400mm,Top,180.0
@@ -76,15 +76,15 @@ U3,42.500mm,58.000mm,Top,270.0
 ```
 
 ### D. Strict 1:1 BOM–CPL Consistency Law
-- **`Sum(Qty of FIT parts in BOM_JLCPCB) == Exact data row count in CPL_JLCPCB`**.
+- **`Sum(Qty of FIT parts in BOM_<FAB>) == Exact data row count in CPL_<FAB>`**.
 - **MUST EXCLUDE** from both PCBA BOM and CPL: mechanical non-assembly parts (`H1..Hn` mounting holes, global/local fiducials, copper net-ties `NT1`, test-point-only bare pads) and `DNP` components.
-- **THT Assembly Rule:** If the fab populates through-hole parts (JLCPCB Extended/THT PCBA), **include those THT designators in both BOM and CPL** (do not blindly pass `smdOnly=true` when THT parts are ordered assembled).
+- **THT Assembly Rule:** If the fab populates through-hole parts , **include those THT designators in both BOM and CPL** (do not blindly pass `smdOnly=true` when THT parts are ordered assembled).
 
 ### E. Pin-1 & Polarity Audit (`SMT_Orientation_Audit_*.csv` — 14 Exact Columns)
-Mandatory to prevent #1 PCBA defect (90°/180°/270° KiCad IPC-7351 vs LCSC reel rotation mismatch on diodes, QFN/QFP ICs, SOT-23, electrolytics, USB-C):
+Prevents a common assembly defect (90°/180°/270° mismatch between the KiCad footprint and the assembler's part library) on diodes, QFN/QFP ICs, SOT-23, electrolytics, USB-C:
 ```csv
-Designator,Value,LCSC,Footprint,Mount,Mid_X_mm,Mid_Y_mm,KiCad_Rot_deg,JLC_Offset_deg,CPL_Rot_deg,Pin1_Board_Quadrant,Pin1_Net,Pin2_Net,Verification_Note
-D1,SS510,C181068,D_SMC,SMT,74.90,41.00,0.0,180.0,180.0,Mid-Left,VIN_PROT,VIN_CMC_P,"Pin1=Cathode K on KiCad Left -> JLCPCB +180 deg; verify band in 3D viewer"
+Designator,Value,LCSC,Footprint,Mount,Mid_X_mm,Mid_Y_mm,KiCad_Rot_deg,Fab_Offset_deg,CPL_Rot_deg,Pin1_Board_Quadrant,Pin1_Net,Pin2_Net,Verification_Note
+D1,SS510,C181068,D_SMC,SMT,74.90,41.00,0.0,180.0,180.0,Mid-Left,VIN_PROT,VIN_CMC_P,"Pin1=Cathode K on KiCad Left -> fab library +180 deg; verify band in 3D viewer"
 ```
 Always generate **`Assembly_Orientation_Preview_*.png`** (Pin-1 dot and cathode markers plotted over `F.Cu`) and **`Gerber_Layers_Preview_*.png`**.
 
@@ -96,9 +96,9 @@ J1,1,ETH_TD+,Logic (ETH_DIFF_100R),100 Ohm diff pair via ESD array
 
 ---
 
-## 4. Fab Capability Matrix & GSPE Preset Harmonization
+## 4. Fab Capability
 
-Stay inside **Safe Engineering Rule** to avoid surcharges and yield loss across JLCPCB and PCBWay:
+Take the limits from the capability page of the chosen fab, for the ordered layer count and copper weight, and record the link and date. The table is an **example** of two low-cost fabs and a conservative rule that suits most of them. Prices and limits change, so check them again before you order.
 
 | Feature | JLCPCB No-Surcharge | JLCPCB Absolute Min | PCBWay No-Surcharge | Safe Engineering Rule |
 |---|---|---|---|---|
@@ -116,11 +116,11 @@ Stay inside **Safe Engineering Rule** to avoid surcharges and yield loss across 
 
 *\*3.5 mil is supported on JLCPCB 4L+, but 3.0–3.5 mil can trigger a +20% difficulty surcharge depending on tier — stay `≥ 4–5 mil`.*
 
-### Mandatory Harmonization with GSPE KiCad 10 Presets (`01`–`06`)
-1. **2-Layer vs 4-Layer Via Surcharge Trap:** GSPE Presets `01`–`05` allow `0.45/0.25 mm` (`0.10 mm` annular) or `0.50/0.25 mm` (`0.125 mm` annular) or `0.45/0.20 mm` (Preset 05 RF). On **JLCPCB 2-layer boards** (e.g., Preset 01 used in 2L mode), free-tier minimum via drill is **`0.30 mm`** (`0.60/0.30 mm` pad/drill) — override via size to `0.60/0.30 mm` on 2L to avoid paid drill surcharges. Preset 06 (`2 oz` Cu) already enforces `0.60/0.30 mm` (`0.15 mm` annular).
-2. **Edge Clearance & Depaneling Mode:** Preset 05 RF sets `edge_clearance = 0.35 mm`, which is **routed / tab-route (mouse-bite) ONLY** — never panelize Preset 05 with V-cut (V-cut requires `≥ 0.40–0.50 mm`). Presets `01`–`03` (`0.40 mm`), `04` (`0.50 mm` SELV / `1.00 mm` AC), and `06` (`0.60 mm` Logic / `1.50 mm` HV) are V-cut safe for SELV zones when `≥ 0.40–0.50 mm`.
-3. **Silkscreen Floor vs Legibility Target:** Presets `01`–`05` set DRC minimums to `0.12–0.14 mm` stroke / `0.75–0.80 mm` height (only Preset 06 sets `0.15 / 1.00 mm`). Treat preset values as the **DRC floor** and target **`≥ 0.15 mm` stroke / `≥ 0.80–1.00 mm` height** wherever board space permits so text does not wash out at fab.
-4. **Preset BOM Fields Note:** The stock `.kicad_pro` preset files currently use default KiCad `bom_settings.fields_ordered` (without `MPN`/`LCSC` columns pre-added) — always inject/verify `MPN`, `LCSC`, and `BOM_Note` via schematic symbol fields and the BOM generation script.
+### Common traps
+1. **Small vias on 2 layers.** A drill that is free on 4 layers can cost extra on 2. Compare the via size with the price rule for the layer count.
+2. **Edge clearance and panel type.** V-cut needs more copper-to-edge distance than a routed edge. Decide the panel type before layout.
+3. **Limit and target differ.** Use the fab minimum as the DRC limit and a larger value as the drawing target, especially for silkscreen.
+4. **BOM fields.** KiCad's default BOM has no `MPN` or supplier number. Add them as symbol fields and check the exported file.
 
 ---
 
@@ -145,15 +145,15 @@ Stay inside **Safe Engineering Rule** to avoid surcharges and yield loss across 
 
 ## 6. Export Pipeline, Visual Signoff & Phase 7 Bring-Up
 
-### A. Mandatory Pre-Fab Export Checklist
+### A. Pre-Fab Export Checklist
 - [ ] **Schematic-to-PCB Parity & DRC = 0:** `kicad-cli pcb drc --refill-zones --save-board --all-track-errors --schematic-parity --severity-all --format json --exit-code-violations` passes (`0` errors, `0` unconnected, `0` parity mismatch, `0` silkscreen warnings).
-- [ ] **Gerber RS-274X / X2 Layers:** `F.Cu`, `B.Cu`, `In1.Cu`..`InN.Cu` (stackup order matches fab), `F.Mask`, `B.Mask`, `F.Paste`, `B.Paste`, `F.SilkS`, `B.SilkS` (`--subtract-soldermask` / `subtractSoldermask: true`), and closed `Edge.Cuts` including all internal milled isolation slots (`2.0 mm` AC / `3.0 mm` HV).
+- [ ] **Gerber RS-274X / X2 Layers:** `F.Cu`, `B.Cu`, `In1.Cu`..`InN.Cu` (stackup order matches fab), `F.Mask`, `B.Mask`, `F.Paste`, `B.Paste`, `F.SilkS`, `B.SilkS` (`--subtract-soldermask` / `subtractSoldermask: true`), and closed `Edge.Cuts` including all internal milled isolation slots .
 - [ ] **Excellon Drill Files:** Format `excellon`, units `mm` (`--excellon-units mm`), drill origin matching Gerber (`--drill-origin absolute` for default Gerber, or `--drill-origin plot` when Gerber uses `--use-drill-file-origin`), **separate PTH and NPTH `.drl` files** (`--excellon-separate-th` / `excellonSeparateTh: true`). Zip Gerbers + Drills together.
 - [ ] **Bare-Board E-Test Netlist:** Export **IPC-D-356** (`kicad-cli pcb export ipcd356` / MCP `export_ipcd356`) for flying-probe QA on 4L+ and commercial builds.
-- [ ] **BOM & CPL Generation:** Use `kicad-cli sch export bom` / MCP **`export_sch_bom(excludeDnp=true)`** (NEVER broken/raw `export_bom`) and `kicad-cli pcb export pos` / MCP **`export_pos`** (NEVER broken `export_position_file`), then apply fab rotation offsets to produce `BOM_JLCPCB_*.csv`, `CPL_JLCPCB_*.csv`, and `SMT_Orientation_Audit_*.csv`. Verify `Qty FIT == CPL rows`.
+- [ ] **BOM & CPL Generation:** Use `kicad-cli sch export bom` / MCP **`export_sch_bom(excludeDnp=true)`** (NEVER broken/raw `export_bom`) and `kicad-cli pcb export pos` / MCP **`export_pos`** (NEVER broken `export_position_file`), then apply fab rotation offsets to produce `BOM_<FAB>_*.csv`, `CPL_<FAB>_*.csv`, and `SMT_Orientation_Audit_*.csv`. Verify `Qty FIT == CPL rows`.
 - [ ] **Independent Visual Signoff:**
   1. Open the final zipped Gerbers + Drills in **`gerbv`** (or KiCad GerbView): verify board outline, milled slots, inner plane isolation moats, solder mask dams, drill alignment, and zero silkscreen on pads.
-  2. Upload Gerbers + BOM + CPL to **JLCPCB 3D SMT Placement Preview** and visually verify **every IC, diode, LED, electrolytic capacitor, and connector Pin-1 orientation** before ordering.
+  2. Open the assembler's placement preview when it offers one (uploading is the owner's decision) and visually verify **every IC, diode, LED, electrolytic capacitor, and connector Pin-1 orientation** before ordering.
 
 ### B. Phase 7 Physical Bring-Up & Lab Signoff (`PENDING` Until Measured)
 Document in `pcb/rev-<x>/PRE-LAYOUT-AND-BRINGUP-CHECKLIST.md` and track in `docs/verification.md`:
@@ -162,5 +162,5 @@ Document in `pcb/rev-<x>/PRE-LAYOUT-AND-BRINGUP-CHECKLIST.md` and track in `docs
 3. **Current-Limited Smoke Test:** Power via bench PSU with conservative current limit (e.g., `100–200 mA`), isolation shunts open; verify quiescent draw and zero hot spots.
 4. **Rail Verification (No-Load & Full-Load):** Measure DC accuracy, ripple (ground-spring probe), UVLO threshold, and isolated DC-DC rail regulation (with mandatory preload).
 5. **Progressive DNP & Firmware Bring-Up:** Flash via SWD with WDI `0 Ω` DNP open; confirm MCU boot, clock, comms (Ethernet/RS-485/CAN/USB/RF), then populate WDI jumper and verify watchdog reset behavior.
-6. **Mechanical & Environmental Qualification:** Verify 3D-printed/molded enclosure drop-in fit (`0.0 mm` interference), LED light-pipe alignment, thermal soak under max load, **Hi-Pot / dielectric withstand** (`1.5 / 2.5 / 3.0–4.0 kVrms` per product class), and **EMC/Surge IEC 61000-4-x**.
+6. **Mechanical & Environmental Qualification:** Verify 3D-printed/molded enclosure drop-in fit (`0.0 mm` interference), LED light-pipe alignment, thermal soak under max load, **Hi-Pot / dielectric withstand** (voltage from the safety standard), and **EMC/Surge IEC 61000-4-x**.
 7. **Status Transition Rule:** Only after measured lab reports are archived in the repo may any `PENDING` entry in `docs/verification.md` be updated to **`PASS`**.

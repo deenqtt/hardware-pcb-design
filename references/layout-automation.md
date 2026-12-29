@@ -238,3 +238,5 @@ Reference result:
   - Keep the limits in one module that both the project gate and the layout config read.
 
 Tests T45–T57 in `test_restructure.py`.
+
+Tests T58–T63 in `test_profile.py`: profile lookup, no company or machine data in the core, links and anchors.

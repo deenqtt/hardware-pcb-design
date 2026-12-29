@@ -4,21 +4,38 @@ An agent skill for designing and checking PCBs in KiCad 10. It runs from Claude 
 any agent that reads `SKILL.md` skills.
 
 It covers the whole board flow: requirements, schematic, placement, routing, enclosure, manufacturing files and
-lab bring-up. It ships two kinds of content:
+lab bring-up, for any kind of board. It has no built-in company, part list, fab or machine. It ships three kinds of content:
 
 - **Rules in `references/`.** The agent loads only the file for the current phase.
 - **Python tools in `scripts/`.** These measure a `.kicad_pcb` file, check changes and generate layout candidates.
+- **Profiles in `profiles/`.** Choices of one project or team: voltages, standards, fab, approved parts, repository layout.
 
 `SKILL.md` is the entry point for agents. It holds the 7-phase pipeline, the quality gates and a routing table to
 the references.
 
 Start a new design by describing the product, its requirements and how it will be built and tested. The agent records the source and limits for each critical part choice, checks the pin map and worst-case margins, and gathers evidence for placement, assembly and release. See [the design evidence checklist](references/design-evidence.md).
 
+## Make it yours
+
+The agent looks for `pcb-profile.md` in your project. If there is none, it asks a few questions and offers to create one.
+You can also start it yourself:
+
+```bash
+python3 scripts/project_profile.py init  my-board/   # blank pcb-profile.md, never overwrites
+python3 scripts/project_profile.py check my-board/   # what is still TBD
+python3 scripts/detect_tools.py                      # KiCad, Python and FreeRouting on this machine
+```
+
+A team can keep shared choices in `profiles/<name>/`. That profile loads only for projects that match its patterns, and
+Git ignores it by default. See [profiles/README.md](profiles/README.md).
+
 ## What the tools do
 
 | Tool | Purpose |
 | --- | --- |
 | `pcb_calc.py` | Physics calculator: trace width, vias, crystal load caps, I2C pull-ups, clearance, power, impedance, critical length. Run `--help`. |
+| `project_profile.py` | Find, create and check the project profile. |
+| `detect_tools.py` | Report installed KiCad, Python packages, FreeRouting and simulators. |
 | `pin_map.py` | Check reviewed pin/net assertions and MPNs against a KiCad XML netlist. |
 | `layout.py` | Pipeline that produces review versions A/B/C/D/E of a board and measures each one. Modes: `review`, `label`, `placement`, `full`, `rebalance`, `grow`. |
 | `classify.py` | Gives every part a role and a mobility class: LOCKED, CRITICAL, RESTRICTED, PREFERRED_POSITION or FLEXIBLE. |
@@ -190,6 +207,7 @@ Layout:
 ```
 SKILL.md              entry point for agents (keep it short: it is loaded on every trigger)
 references/*.md       phase rules, loaded on demand
+profiles/             project and team choices, with a blank template
 scripts/*.py          tools; scripts/test_*.py regression tests on synthetic boards
 CHANGELOG.md          what changed and why
 ```
@@ -200,12 +218,12 @@ Run every test before each commit (about 1 minute):
 python3 -m unittest discover -s scripts
 ```
 
-Tests are numbered (T13–T57). The test map is in `references/layout-automation.md`.
+Tests are numbered (T13–T63). The test map is in `references/layout-automation.md`.
 
 Ground rules that kept this skill honest:
 
-1. **Fixes are generic.** Fix the tool, not the board in front of you. No project names or coordinates in
-   `scripts/`. Project data goes in the project's config.
+1. **Fixes are generic.** Fix the tool, not the board in front of you. No project or company names, required parts or
+   local paths in `SKILL.md`, `references/` or `scripts/` (T62 checks this). They go in a profile or the project's config.
 2. **Every bug found on a real board gets a regression test**, and the test must fail on the old code.
 3. **Every move is logged with its reason.** A version that breaks a hard rule is rejected, not "mostly fine".
 4. **Docs describe only what is implemented and measured.**
